@@ -346,6 +346,700 @@
       },
       "security": []
     },
+    "GET_contractDependencies": {
+      "method": "GET",
+      "path": "/contracts/dependencies/{address}",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "depth": {
+            "default": 1,
+            "maximum": 8,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "direction": {
+            "default": "out",
+            "enum": [
+              "out",
+              "in"
+            ],
+            "type": "string"
+          },
+          "history": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "address": {
+              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmAddress",
+              "type": "string"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "direction": {
+              "enum": [
+                "out",
+                "in"
+              ],
+              "type": "string"
+            },
+            "edges": {
+              "items": {
+                "description": "A source contract points to a target in a named role. A null target records a cleared link. The block identifies when the target was reported.\n",
+                "properties": {
+                  "block_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "block_number": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "from": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Origin of this edge. Declared edges come from submitted metadata.",
+                    "enum": [
+                      "declared",
+                      "getter",
+                      "event"
+                    ],
+                    "type": "string"
+                  },
+                  "to": {
+                    "description": "An EVM address or null when no address is set.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmOptionalAddress",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tx_hash": {
+                    "description": "Transaction responsible for the observation, if known.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "role",
+                  "block_number",
+                  "block_hash",
+                  "source"
+                ],
+                "title": "EvmEdge",
+                "type": "object"
+              },
+              "maxItems": 500,
+              "type": "array"
+            },
+            "truncated": {
+              "description": "True when the traversal reached a result bound and data may be omitted.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chain_id",
+            "address",
+            "direction",
+            "edges",
+            "truncated"
+          ],
+          "title": "EvmGraph",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractDeployment": {
+      "method": "GET",
+      "path": "/contracts/deployments/{address}",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "allOf": [
+            {
+              "description": "Confirmed deployment. Owner identifies the deploying account. Contract-specific roles such as admin and the author of the source may be different.\n",
+              "properties": {
+                "address": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
+                  "type": "string"
+                },
+                "block_hash": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "block_number": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "code_hash": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "owner": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
+                  "type": "string"
+                },
+                "tx_hash": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "chain_id",
+                "address",
+                "name",
+                "owner",
+                "tx_hash",
+                "block_number",
+                "block_hash",
+                "code_hash"
+              ],
+              "title": "EvmDeployment",
+              "type": "object"
+            },
+            {
+              "properties": {
+                "abi": {
+                  "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+                  "example": [
+                    {
+                      "inputs": [],
+                      "name": "source",
+                      "outputs": [
+                        {
+                          "name": "",
+                          "type": "address"
+                        }
+                      ],
+                      "stateMutability": "view",
+                      "type": "function"
+                    }
+                  ],
+                  "items": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "function",
+                          "event",
+                          "constructor",
+                          "fallback",
+                          "receive",
+                          "error"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 2048,
+                  "title": "EvmAbi",
+                  "type": "array"
+                },
+                "dependencies": {
+                  "description": "Declarations retained with the deployment. Query the graph for observed targets.",
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "A named relationship from the new deployment to one address at a time. Supply a fixed address, an address getter, an event and field, or a combination. A declared address can seed a dynamic role. Roles must be unique in a deployment. The address and getter describe configuration. They do not prove which contracts a specific transaction called.\n",
+                    "example": {
+                      "event": "SourceChanged(address)",
+                      "field": "next",
+                      "getter": "source()",
+                      "role": "source"
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "event",
+                          "field"
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "address"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "getter"
+                            ]
+                          }
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "event"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "field"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "address": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "event": {
+                        "description": "Name or full signature of a non-anonymous event in the deployment ABI.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "field": {
+                        "description": "Name of the address parameter of the event. Required with event.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "getter": {
+                        "description": "ABI name or signature of a zero-argument function returning one address.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9_.-]+$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "role"
+                    ],
+                    "title": "EvmDependency",
+                    "type": "object"
+                  },
+                  "maxItems": 32,
+                  "title": "EvmDependencies",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "abi",
+                "dependencies"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "EvmDeploymentDetails"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractDeployments": {
+      "method": "GET",
+      "path": "/contracts/deployments",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 25,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "q": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "items": {
+              "items": {
+                "description": "Confirmed deployment. Owner identifies the deploying account. Contract-specific roles such as admin and the author of the source may be different.\n",
+                "properties": {
+                  "address": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "block_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "block_number": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "chain_id": {
+                    "description": "Numeric chain ID. Requests must match the configured network.",
+                    "example": 31337,
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "title": "EvmChainId",
+                    "type": "integer"
+                  },
+                  "code_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "owner": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "tx_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "chain_id",
+                  "address",
+                  "name",
+                  "owner",
+                  "tx_hash",
+                  "block_number",
+                  "block_hash",
+                  "code_hash"
+                ],
+                "title": "EvmDeployment",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "total": {
+              "description": "Number of catalogue entries matching the filter before pagination.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ],
+          "title": "EvmDeployments",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractHealth": {
+      "method": "GET",
+      "path": "/contracts/health",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "compilers": {
+              "description": "Solidity compiler versions available on this instance.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "ok"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "chain_id",
+            "status",
+            "compilers"
+          ],
+          "title": "EvmHealth",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractWatch": {
+      "method": "GET",
+      "path": "/contracts/watch",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "description": "Last synchronization target and current status of the dependency watcher.",
+          "properties": {
+            "address": {
+              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmAddress",
+              "type": "string"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "failed": {
+              "description": "Number of dynamic roles with a watch failure.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "roles": {
+              "description": "Per-role indexing progress for the selected address.",
+              "items": {
+                "properties": {
+                  "failed": {
+                    "type": "boolean"
+                  },
+                  "from_block": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "indexed_through": {
+                    "description": "Last block indexed for this role, or null before the first block.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "role": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_.-]+$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "role",
+                  "from_block",
+                  "indexed_through",
+                  "failed"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "tip": {
+              "description": "Highest target block passed to the watcher. Individual roles can lag behind.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "tracked": {
+              "description": "Number of dynamic roles tracked.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "chain_id",
+            "tip",
+            "tracked",
+            "failed"
+          ],
+          "title": "EvmWatch",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
     "GET_feed": {
       "method": "GET",
       "path": "/feed",
@@ -1271,6 +1965,1428 @@
         }
       ]
     },
+    "POST_contractCall": {
+      "method": "POST",
+      "path": "/contracts/call",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "description": "Execute a call at a specific block. For a typed call without an ABI, the contract must be in this service's catalogue. Supply a caller and value when simulation depends on msg.sender or msg.value. For a raw call, set data and omit method, abi and args. The raw path accepts empty calldata (0x) and does not look up an ABI.\n",
+        "example": {
+          "block": "latest",
+          "chain_id": 31337,
+          "method": "text()",
+          "to": "0x0000000000000000000000000000000000000011"
+        },
+        "oneOf": [
+          {
+            "not": {
+              "required": [
+                "data"
+              ]
+            },
+            "required": [
+              "method"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "method"
+                  ]
+                },
+                {
+                  "required": [
+                    "args"
+                  ]
+                },
+                {
+                  "required": [
+                    "abi"
+                  ]
+                }
+              ]
+            },
+            "required": [
+              "data"
+            ]
+          }
+        ],
+        "properties": {
+          "abi": {
+            "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+            "example": [
+              {
+                "inputs": [],
+                "name": "source",
+                "outputs": [
+                  {
+                    "name": "",
+                    "type": "address"
+                  }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+              }
+            ],
+            "items": {
+              "additionalProperties": true,
+              "properties": {
+                "type": {
+                  "enum": [
+                    "function",
+                    "event",
+                    "constructor",
+                    "fallback",
+                    "receive",
+                    "error"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "maxItems": 2048,
+            "title": "EvmAbi",
+            "type": "array"
+          },
+          "args": {
+            "default": [],
+            "description": "Positional arguments in ABI order. For overloaded functions, supply the full signature in the method field. Pass large integers as decimal strings, bytes as 0x-prefixed hex and tuples as arrays or objects with named fields.\n",
+            "items": {},
+            "title": "EvmArguments",
+            "type": "array"
+          },
+          "block": {
+            "oneOf": [
+              {
+                "description": "Block height on the configured network.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "title": "EvmBlockNumber",
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "latest",
+                  "safe",
+                  "finalized"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "data": {
+            "allOf": [
+              {
+                "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                "title": "EvmBytes",
+                "type": "string"
+              }
+            ],
+            "maxLength": 262146
+          },
+          "from": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "method": {
+            "description": "Method name or full ABI signature.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "to": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "value": {
+            "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+            "example": "0",
+            "maxLength": 78,
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "EvmAmount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain_id",
+          "to"
+        ],
+        "title": "EvmCallRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "block_hash": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "block_number": {
+              "description": "Block height on the configured network.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "EvmBlockNumber",
+              "type": "integer"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "data": {
+              "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+              "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+              "title": "EvmBytes",
+              "type": "string"
+            },
+            "result": {
+              "description": "ABI outputs in order. Integers at all levels are decimal strings. Tuples and arrays are represented as arrays. A single return value occupies the first element. For a raw call this array is empty.\n",
+              "items": {},
+              "type": "array"
+            },
+            "return_data": {
+              "description": "Hex encoding of the raw result. The limit before encoding is 128 KiB.",
+              "maxLength": 262146,
+              "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+              "type": "string"
+            },
+            "to": {
+              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmAddress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "chain_id",
+            "to",
+            "block_number",
+            "block_hash",
+            "data",
+            "return_data",
+            "result"
+          ],
+          "title": "EvmCallResponse",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractCompile": {
+      "method": "POST",
+      "path": "/contracts/compile",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "description": "A self-contained Solidity project. Source names are relative paths. Include all imports. The compiler does not fetch files or URLs. The source contents must fit in 1 MiB in total.\n",
+        "example": {
+          "contract": "Greeting",
+          "entry": "Greeting.sol",
+          "sources": {
+            "Greeting.sol": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.26;\ncontract Greeting {\n    string public text;\n    constructor(string memory greeting) { text = greeting; }\n}\n"
+          }
+        },
+        "properties": {
+          "compiler": {
+            "default": "0.8.30",
+            "enum": [
+              "0.8.26",
+              "0.8.28",
+              "0.8.29",
+              "0.8.30"
+            ],
+            "type": "string"
+          },
+          "contract": {
+            "description": "Contract name in the entry source.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+            "type": "string"
+          },
+          "entry": {
+            "description": "Key in sources containing the contract to compile.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "evm_version": {
+            "default": "shanghai",
+            "enum": [
+              "paris",
+              "shanghai",
+              "cancun"
+            ],
+            "type": "string"
+          },
+          "libraries": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Library addresses keyed by source unit and then library name.",
+            "type": "object"
+          },
+          "optimizer": {
+            "default": true,
+            "type": "boolean"
+          },
+          "runs": {
+            "default": 200,
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Source text keyed by Solidity source unit name.",
+            "maxProperties": 128,
+            "minProperties": 1,
+            "type": "object"
+          },
+          "via_ir": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sources",
+          "entry",
+          "contract"
+        ],
+        "title": "EvmCompileRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "description": "Compilation output. The runtime template may contain placeholders for immutable values that the constructor sets when it runs. The deployed code hash is read separately from the chain.\n",
+          "properties": {
+            "abi": {
+              "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+              "example": [
+                {
+                  "inputs": [],
+                  "name": "source",
+                  "outputs": [
+                    {
+                      "name": "",
+                      "type": "address"
+                    }
+                  ],
+                  "stateMutability": "view",
+                  "type": "function"
+                }
+              ],
+              "items": {
+                "additionalProperties": true,
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "function",
+                      "event",
+                      "constructor",
+                      "fallback",
+                      "receive",
+                      "error"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "maxItems": 2048,
+              "title": "EvmAbi",
+              "type": "array"
+            },
+            "artifact_hash": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "bytecode": {
+              "description": "Fully linked creation bytecode. For typed deployments the prepare operation appends the constructor arguments. An empty ABI also allows complete initcode.\n",
+              "pattern": "^0x(?:[a-fA-F0-9]{2})+$",
+              "title": "EvmBytecode",
+              "type": "string"
+            },
+            "compiler": {
+              "description": "Version of the Solidity compiler used.",
+              "type": "string"
+            },
+            "runtime_template": {
+              "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+              "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+              "title": "EvmBytes",
+              "type": "string"
+            },
+            "source_hashes": {
+              "additionalProperties": {
+                "description": "A 32-byte identifier encoded as hexadecimal.",
+                "pattern": "^0x[a-fA-F0-9]{64}$",
+                "title": "EvmHash",
+                "type": "string"
+              },
+              "description": "Keccak-256 hashes keyed by source unit name.",
+              "type": "object"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "abi",
+            "bytecode",
+            "runtime_template",
+            "compiler",
+            "source_hashes",
+            "warnings",
+            "artifact_hash"
+          ],
+          "title": "EvmCompileResponse",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractConfirm": {
+      "method": "POST",
+      "path": "/contracts/confirm",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "A 32-byte identifier encoded as hexadecimal.",
+            "pattern": "^0x[a-fA-F0-9]{64}$",
+            "title": "EvmHash",
+            "type": "string"
+          },
+          "tx_hash": {
+            "description": "A 32-byte identifier encoded as hexadecimal.",
+            "pattern": "^0x[a-fA-F0-9]{64}$",
+            "title": "EvmHash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tx_hash"
+        ],
+        "title": "EvmConfirmRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "block_hash": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "block_number": {
+              "description": "Block height on the configured network.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "EvmBlockNumber",
+              "type": "integer"
+            },
+            "contract_address": {
+              "description": "An EVM address or null when no address is set.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmOptionalAddress",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "gas_used": {
+              "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+              "example": "0",
+              "maxLength": 78,
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "title": "EvmAmount",
+              "type": "string"
+            },
+            "id": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "logs": {
+              "items": {
+                "properties": {
+                  "address": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "data": {
+                    "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                    "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                    "title": "EvmBytes",
+                    "type": "string"
+                  },
+                  "index": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "topics": {
+                    "items": {
+                      "description": "A 32-byte identifier encoded as hexadecimal.",
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "title": "EvmHash",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "address",
+                  "topics",
+                  "data",
+                  "index"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "status": {
+              "description": "A mined result has passed the configured confirmation depth.",
+              "enum": [
+                "pending",
+                "mined",
+                "reverted"
+              ],
+              "type": "string"
+            },
+            "tx_hash": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "tx_hash",
+            "status"
+          ],
+          "title": "EvmConfirmResponse",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractFollow": {
+      "method": "POST",
+      "path": "/contracts/follow",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "description": "Monitor an existing contract from a confirmed block, inclusive. Supply the ABI fragments for its address getters and events. Each role must be unique. A static address declaration is not accepted.\n",
+        "properties": {
+          "abi": {
+            "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+            "example": [
+              {
+                "inputs": [],
+                "name": "source",
+                "outputs": [
+                  {
+                    "name": "",
+                    "type": "address"
+                  }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+              }
+            ],
+            "items": {
+              "additionalProperties": true,
+              "properties": {
+                "type": {
+                  "enum": [
+                    "function",
+                    "event",
+                    "constructor",
+                    "fallback",
+                    "receive",
+                    "error"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "maxItems": 2048,
+            "title": "EvmAbi",
+            "type": "array"
+          },
+          "address": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "dependencies": {
+            "items": {
+              "allOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "A named relationship from the new deployment to one address at a time. Supply a fixed address, an address getter, an event and field, or a combination. A declared address can seed a dynamic role. Roles must be unique in a deployment. The address and getter describe configuration. They do not prove which contracts a specific transaction called.\n",
+                  "example": {
+                    "event": "SourceChanged(address)",
+                    "field": "next",
+                    "getter": "source()",
+                    "role": "source"
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "event",
+                        "field"
+                      ]
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "address"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "getter"
+                          ]
+                        }
+                      ],
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "event"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "field"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "address": {
+                      "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                      "pattern": "^0x[a-fA-F0-9]{40}$",
+                      "title": "EvmAddress",
+                      "type": "string"
+                    },
+                    "event": {
+                      "description": "Name or full signature of a non-anonymous event in the deployment ABI.",
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "field": {
+                      "description": "Name of the address parameter of the event. Required with event.",
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "getter": {
+                      "description": "ABI name or signature of a zero-argument function returning one address.",
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "role": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_.-]+$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ],
+                  "title": "EvmDependency",
+                  "type": "object"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "address"
+                    ]
+                  }
+                }
+              ]
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
+          },
+          "from_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chain_id",
+          "address",
+          "from_block",
+          "abi",
+          "dependencies"
+        ],
+        "title": "EvmFollowRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "description": "Last synchronization target and current status of the dependency watcher.",
+          "properties": {
+            "address": {
+              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmAddress",
+              "type": "string"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "failed": {
+              "description": "Number of dynamic roles with a watch failure.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "roles": {
+              "description": "Per-role indexing progress for the selected address.",
+              "items": {
+                "properties": {
+                  "failed": {
+                    "type": "boolean"
+                  },
+                  "from_block": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "indexed_through": {
+                    "description": "Last block indexed for this role, or null before the first block.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "role": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_.-]+$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "role",
+                  "from_block",
+                  "indexed_through",
+                  "failed"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "tip": {
+              "description": "Highest target block passed to the watcher. Individual roles can lag behind.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "tracked": {
+              "description": "Number of dynamic roles tracked.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "chain_id",
+            "tip",
+            "tracked",
+            "failed"
+          ],
+          "title": "EvmWatch",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractPrepare": {
+      "method": "POST",
+      "path": "/contracts/prepare",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "description": "Deploy creation bytecode or write to a contract using its ABI or raw calldata.",
+        "discriminator": {
+          "mapping": {
+            "deploy": "evmDeployRequest.yaml",
+            "write": "evmWriteRequest.yaml"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Prepare a direct contract creation transaction. The wallet does not set a recipient. To send complete initcode, including any constructor arguments, provide an empty ABI and omit args. The total initcode must fit in 128 KiB. Individual networks can impose lower limits.\n",
+            "properties": {
+              "abi": {
+                "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+                "example": [
+                  {
+                    "inputs": [],
+                    "name": "source",
+                    "outputs": [
+                      {
+                        "name": "",
+                        "type": "address"
+                      }
+                    ],
+                    "stateMutability": "view",
+                    "type": "function"
+                  }
+                ],
+                "items": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "function",
+                        "event",
+                        "constructor",
+                        "fallback",
+                        "receive",
+                        "error"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2048,
+                "title": "EvmAbi",
+                "type": "array"
+              },
+              "args": {
+                "default": [],
+                "description": "Positional arguments in ABI order. For overloaded functions, supply the full signature in the method field. Pass large integers as decimal strings, bytes as 0x-prefixed hex and tuples as arrays or objects with named fields.\n",
+                "items": {},
+                "title": "EvmArguments",
+                "type": "array"
+              },
+              "bytecode": {
+                "allOf": [
+                  {
+                    "description": "Fully linked creation bytecode. For typed deployments the prepare operation appends the constructor arguments. An empty ABI also allows complete initcode.\n",
+                    "pattern": "^0x(?:[a-fA-F0-9]{2})+$",
+                    "title": "EvmBytecode",
+                    "type": "string"
+                  }
+                ],
+                "maxLength": 262146
+              },
+              "chain_id": {
+                "description": "Numeric chain ID. Requests must match the configured network.",
+                "example": 31337,
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "title": "EvmChainId",
+                "type": "integer"
+              },
+              "dependencies": {
+                "description": "Declarations retained with the deployment. Query the graph for observed targets.",
+                "items": {
+                  "additionalProperties": false,
+                  "description": "A named relationship from the new deployment to one address at a time. Supply a fixed address, an address getter, an event and field, or a combination. A declared address can seed a dynamic role. Roles must be unique in a deployment. The address and getter describe configuration. They do not prove which contracts a specific transaction called.\n",
+                  "example": {
+                    "event": "SourceChanged(address)",
+                    "field": "next",
+                    "getter": "source()",
+                    "role": "source"
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "event",
+                        "field"
+                      ]
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "address"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "getter"
+                          ]
+                        }
+                      ],
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "event"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "field"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "address": {
+                      "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                      "pattern": "^0x[a-fA-F0-9]{40}$",
+                      "title": "EvmAddress",
+                      "type": "string"
+                    },
+                    "event": {
+                      "description": "Name or full signature of a non-anonymous event in the deployment ABI.",
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "field": {
+                      "description": "Name of the address parameter of the event. Required with event.",
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "getter": {
+                      "description": "ABI name or signature of a zero-argument function returning one address.",
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "role": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_.-]+$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ],
+                  "title": "EvmDependency",
+                  "type": "object"
+                },
+                "maxItems": 32,
+                "title": "EvmDependencies",
+                "type": "array"
+              },
+              "from": {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "deploy"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Trimmed catalogue name. Use the chain and address for identity.",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "value": {
+                "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                "example": "0",
+                "maxLength": 78,
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "title": "EvmAmount",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "chain_id",
+              "from",
+              "name",
+              "bytecode",
+              "abi"
+            ],
+            "title": "EvmDeployRequest",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Prepare a transaction for an existing contract. Supply the ABI and a method, or only raw calldata in data. Use 0x for an empty payload.\n",
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "data"
+                  ]
+                },
+                "required": [
+                  "abi",
+                  "method"
+                ]
+              },
+              {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "method"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "args"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "abi"
+                      ]
+                    }
+                  ]
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            ],
+            "properties": {
+              "abi": {
+                "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+                "example": [
+                  {
+                    "inputs": [],
+                    "name": "source",
+                    "outputs": [
+                      {
+                        "name": "",
+                        "type": "address"
+                      }
+                    ],
+                    "stateMutability": "view",
+                    "type": "function"
+                  }
+                ],
+                "items": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "function",
+                        "event",
+                        "constructor",
+                        "fallback",
+                        "receive",
+                        "error"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2048,
+                "title": "EvmAbi",
+                "type": "array"
+              },
+              "args": {
+                "default": [],
+                "description": "Positional arguments in ABI order. For overloaded functions, supply the full signature in the method field. Pass large integers as decimal strings, bytes as 0x-prefixed hex and tuples as arrays or objects with named fields.\n",
+                "items": {},
+                "title": "EvmArguments",
+                "type": "array"
+              },
+              "chain_id": {
+                "description": "Numeric chain ID. Requests must match the configured network.",
+                "example": 31337,
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "title": "EvmChainId",
+                "type": "integer"
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                    "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                    "title": "EvmBytes",
+                    "type": "string"
+                  }
+                ],
+                "maxLength": 262146
+              },
+              "from": {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "write"
+                ],
+                "type": "string"
+              },
+              "method": {
+                "description": "Method name or full ABI signature.",
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              "to": {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              },
+              "value": {
+                "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                "example": "0",
+                "maxLength": 78,
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "title": "EvmAmount",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "chain_id",
+              "from",
+              "to"
+            ],
+            "title": "EvmWriteRequest",
+            "type": "object"
+          }
+        ],
+        "title": "EvmPrepareRequest"
+      },
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "expires_at": {
+              "description": "Expiry timestamp in Unix seconds.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "id": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "max_cost": {
+              "description": "Transaction value plus gas limit times maximum fee per gas, in wei.",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "type": "string"
+            },
+            "transaction": {
+              "description": "Unsigned EIP-1559 transaction. Verify the network, signer, target, bytes, value, nonce and fee limits locally. For creation, to is null. A wallet should omit the recipient when signing a creation transaction.\n",
+              "properties": {
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "data": {
+                  "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                  "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                  "title": "EvmBytes",
+                  "type": "string"
+                },
+                "from": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
+                  "type": "string"
+                },
+                "gas_limit": {
+                  "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                  "example": "0",
+                  "maxLength": 78,
+                  "pattern": "^(0|[1-9][0-9]*)$",
+                  "title": "EvmAmount",
+                  "type": "string"
+                },
+                "max_fee_per_gas": {
+                  "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                  "example": "0",
+                  "maxLength": 78,
+                  "pattern": "^(0|[1-9][0-9]*)$",
+                  "title": "EvmAmount",
+                  "type": "string"
+                },
+                "max_priority_fee_per_gas": {
+                  "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                  "example": "0",
+                  "maxLength": 78,
+                  "pattern": "^(0|[1-9][0-9]*)$",
+                  "title": "EvmAmount",
+                  "type": "string"
+                },
+                "nonce": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "to": {
+                  "description": "An EVM address or null when no address is set.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmOptionalAddress",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "enum": [
+                    2
+                  ],
+                  "type": "integer"
+                },
+                "value": {
+                  "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                  "example": "0",
+                  "maxLength": 78,
+                  "pattern": "^(0|[1-9][0-9]*)$",
+                  "title": "EvmAmount",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "chain_id",
+                "from",
+                "to",
+                "data",
+                "value",
+                "nonce",
+                "gas_limit",
+                "max_fee_per_gas",
+                "max_priority_fee_per_gas"
+              ],
+              "title": "EvmTransaction",
+              "type": "object"
+            }
+          },
+          "required": [
+            "id",
+            "expires_at",
+            "transaction",
+            "max_cost"
+          ],
+          "title": "EvmPrepareResponse",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractSend": {
+      "method": "POST",
+      "path": "/contracts/send",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "A 32-byte identifier encoded as hexadecimal.",
+            "pattern": "^0x[a-fA-F0-9]{64}$",
+            "title": "EvmHash",
+            "type": "string"
+          },
+          "raw_tx": {
+            "description": "Serialized EIP-1559 transaction signed by the prepared sender.",
+            "maxLength": 270338,
+            "pattern": "^0x02(?:[a-fA-F0-9]{2})+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "raw_tx"
+        ],
+        "title": "EvmSendRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "id": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "mined"
+              ],
+              "type": "string"
+            },
+            "tx_hash": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "tx_hash",
+            "status"
+          ],
+          "title": "EvmSendResponse",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
     "POST_execute": {
       "method": "POST",
       "path": "/execute",
@@ -2064,5 +4180,5 @@
       ]
     }
   },
-  "spec_commit": "a6d9127d7fce367519f56db8134553d3f97c33b9"
+  "spec_commit": "17f67aaf98d61d80a4bc004f59ee48322e80eaea"
 }

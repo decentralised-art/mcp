@@ -72,7 +72,7 @@ def build_parent_connector(child_names: Sequence[str], *, name: str) -> Dict[str
 def register(registry) -> None:
     @registry.tool(
         namespace="core", name="documentation",
-        description="Read bundled decentralised.art documentation without network access or authentication. Start here for fresh-account onboarding: no user-supplied private key is required. Read topic llms-full for the complete unabridged platform documentation, system concepts and good practices before designing operations. Other topics: getting-started, primer, tutorial, mcp, sdk, api-reference, about, roadmap. Follow next_start_line until null to read an entire long document.",
+        description="Read bundled decentralised.art documentation without network access or authentication. Start here for fresh-account onboarding: no user-supplied private key is required. Read topic llms-full for the complete unabridged platform documentation, system concepts and good practices before designing operations. Other topics: getting-started, contracts (optional EVM API), primer, tutorial, mcp, sdk, api-reference, about, roadmap. Follow next_start_line until null to read an entire long document.",
         input_schema=object_schema({
             "topic": {**string_schema(), "enum": list(DOCUMENTS), "default": "getting-started"},
             "start_line": integer_schema(minimum=1), "max_lines": integer_schema(minimum=1, maximum=300),

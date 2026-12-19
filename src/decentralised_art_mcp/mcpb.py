@@ -46,6 +46,8 @@ def build_manifest() -> dict:
                 ],
                 "env": {
                     "API_BASE": "${user_config.api_base}",
+                    "DCN_CONTRACTS_URL": "${user_config.contracts_url}",
+                    "DCN_CONTRACTS_API_KEY": "${user_config.contracts_api_key}",
                     "PRIVATE_KEY": "${user_config.private_key}",
                     "DECENTRALISED_ART_TIMEOUT": "${user_config.timeout}",
                     "DECENTRALISED_ART_ARTIFACT_ROOT": "${user_config.artifact_root}",
@@ -104,6 +106,16 @@ def build_manifest() -> dict:
                 "description": "Directory for persistent publication transaction records.",
                 "default": "decentralised-art-mcp-artifacts",
                 "required": True,
+            },
+            "contracts_url": {
+                "type": "string", "title": "Optional EVM Contracts URL",
+                "description": "Loopback HTTP(S) endpoint at /chain/contracts or /contracts.",
+                "default": "", "required": False,
+            },
+            "contracts_api_key": {
+                "type": "string", "title": "EVM Contracts API Key",
+                "description": "Dedicated key for the optional contracts endpoint.",
+                "sensitive": True, "default": "", "required": False,
             },
             "account_root": {
                 "type": "string",

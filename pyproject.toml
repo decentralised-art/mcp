@@ -11,6 +11,8 @@ requires-python = ">=3.10"
 dependencies = [
   "requests>=2.31.0",
   "eth-account>=0.13.0",
+  "eth-abi>=5.1,<7",
+  "eth-utils>=5.0,<7",
   "jsonschema>=4.23.0,<5",
   # This server uses the v1 low-level API, including ReadResourceContents.
   "mcp>=1.27.0,<2",

@@ -17,6 +17,24 @@ If you are a user of this repo, the important question is simple:
 - register it in your MCP-capable host
 - use it
 
+## Optional EVM contracts service
+
+To enable the eleven `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
+HTTP(S) address at `/chain/contracts` or `/contracts` and configure
+`DCN_CONTRACTS_API_KEY` in the host's secret settings. Remote URLs are rejected.
+This endpoint has its own credentials. The existing PT tools continue to use
+`API_BASE`. The [contracts guide](src/decentralised_art_mcp/resources/core/contracts.md)
+covers compilation, preview, local signing with explicit fee caps, recovery,
+catalogue reads, monitoring existing deployments and dependency history. It is also available offline through
+`core.documentation` with topic `contracts`.
+
+For an optional local integration check, start Hardhat at
+`http://127.0.0.1:18545` (chain ID 31337) and the isolated contracts service at
+`http://127.0.0.1:18787/chain/contracts` with zero confirmation depth. Set the
+two variables above for this fixture and run
+`PYTHONPATH=src .venv/bin/python scripts/test_contracts_local.py`. The check
+uses a new ephemeral test identity funded by the local Hardhat process.
+
 ## What users get
 
 When the MCP server is running, an MCP host can use tools such as:

@@ -15,7 +15,7 @@ from . import __version__
 from .pagination import DEFAULT_RESOURCES_PAGE_SIZE, DEFAULT_TOOLS_PAGE_SIZE, paginate
 from .registry import ToolRegistry
 from .resources import ResourceRegistry
-from .tools import core
+from .tools import contracts, core
 from .documentation import DOC_ROOT, DOCUMENTS
 from .models import ResourceSpec
 
@@ -34,7 +34,10 @@ SERVER_INSTRUCTIONS = (
     "account_id and address; pass account_id to authenticated tools and reuse it for that owner's drafts. "
     "Do not require the user to supply an existing private key for a fresh identity. "
     "Never ask for or expose private keys in chat. Existing owners can configure PRIVATE_KEY locally. "
-    "Account creation and drafts spend no gas; publication needs funded owner accounts and explicit fee limits."
+    "Account creation and drafts spend no gas; publication needs funded owner accounts and explicit fee limits. "
+    "When the optional core.evm_* tools are configured, read core.documentation topic contracts. "
+    "EVM proposals do not spend gas. Only send after the user approves the exact chain, sender, "
+    "destination, transaction data, value and fee limits."
 )
 TOOL_OUTPUT_SCHEMA = {
     "type": "object",
@@ -53,6 +56,7 @@ def build_registries() -> Tuple[ToolRegistry, ResourceRegistry]:
     resources = ResourceRegistry()
 
     core.register(tools)
+    contracts.register(tools)
 
     for topic, (title, filename) in DOCUMENTS.items():
         name = f"core.{topic}" if topic in {"primer", "getting-started"} else f"core.docs.{topic}"

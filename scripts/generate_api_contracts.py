@@ -17,7 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC_ROOT = ROOT / "submodules" / "api-spec"
 OUTPUT = ROOT / "src" / "decentralised_art_mcp" / "generated" / "api_contracts.json"
 LEGACY_AUTH_CONTRACTS = ROOT / "scripts" / "compat" / "legacy_auth_contracts.json"
+CONTRACTS_OPERATIONS = {
+    "POST_contractCompile", "POST_contractPrepare", "POST_contractSend",
+    "POST_contractConfirm", "POST_contractCall", "GET_contractDeployments",
+    "GET_contractDeployment", "GET_contractDependencies", "GET_contractWatch",
+    "GET_contractHealth", "POST_contractFollow",
+}
 OPERATIONS = {
+    *CONTRACTS_OPERATIONS,
     "GET_version", "GET_nonce", "POST_auth", "GET_connector",
     "GET_transformation", "GET_condition", "POST_connector",
     "POST_transformation", "POST_condition", "POST_execute",
@@ -101,6 +108,21 @@ def operation_contract(path: str, method: str, operation: dict[str, Any],
     }
 
 
+def convert_nullable(schema: Any) -> Any:
+    """OpenAPI 3.0 nullable values need a union in the JSON Schema validator."""
+    if isinstance(schema, list):
+        return [convert_nullable(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {key: convert_nullable(item) for key, item in schema.items()}
+    if result.get("nullable") is True and isinstance(result.get("type"), str):
+        result.pop("nullable")
+        result["type"] = [result["type"], "null"]
+        if "enum" in result and None not in result["enum"]:
+            result["enum"].append(None)
+    return result
+
+
 def generate() -> str:
     chain = SPEC_ROOT / "apis" / "chain"
     if not chain.is_dir():
@@ -120,6 +142,8 @@ def generate() -> str:
                 contracts[operation_id] = operation_contract(
                     path, method, operation, path_item.get("parameters", []), source,
                     document.get("security", []))
+                if operation_id in CONTRACTS_OPERATIONS:
+                    contracts[operation_id] = convert_nullable(contracts[operation_id])
     missing = OPERATIONS - contracts.keys()
     if missing:
         raise ValueError(f"Missing OpenAPI operations: {', '.join(sorted(missing))}")

@@ -84,3 +84,11 @@ def validate_response(operation_id: str, payload: Any, status_code: int | None =
     if str(status_code) not in schemas:
         raise ValueError(f"{operation_id} has no documented JSON response for HTTP {status_code}")
     _validate(operation_id, f"response_schemas.{status_code}", payload, schemas[str(status_code)])
+
+
+def input_schema(operation_id: str) -> dict[str, Any]:
+    """Get the payload schema for a generated operation without mutating its cache."""
+    from copy import deepcopy
+
+    op = _operation(operation_id)
+    return deepcopy(op["request_schema"] if op["method"] == "POST" else op["query_schema"])
