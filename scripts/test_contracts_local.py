@@ -73,7 +73,7 @@ def main():
         try:
             with patch("decentralised_art_mcp.artifacts.DEFAULT_ARTIFACT_ROOT", root), patch.dict(
                 os.environ, DCN_EVM_TEST_ONLY="hardhat-31337", PRIVATE_KEY="", API_BASE=SERVICE.rsplit("/", 1)[0],
-                DCN_EVM_SENDER="", DCN_EVM_APPROVER="", DCN_EVM_PROJECT="fixture"
+                DCN_EVM_SENDER="", DCN_EVM_APPROVER="", DCN_EVM_PROJECT="local", DCN_PT_CHAIN_ID="31337", DCN_EVM_CHAIN_ID="31337"
             ):
                 exercise(owner)
         finally:
@@ -194,7 +194,7 @@ def exercise(owner):
     else:
         raise TimeoutError("Newly followed getter never caught up")
     updated = invoke("update_watch", chain_id=CHAIN, address=a, role="second",
-                     action="disable", expected_hash=roles["second"]["start_hash"])
+                     action="disable", expected_version=roles["second"]["version"], expected_hash=roles["second"]["start_hash"])
     assert updated["address"].lower() == a.lower()
     # B is absent from the current configured roles. A still uses B via a
     # dynamic argument, without emitting events. Simulations must never enter history.

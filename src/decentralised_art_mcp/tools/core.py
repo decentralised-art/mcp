@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 from ..config import DEFAULT_PREFERRED_TRANSFORMATION_PAIRS, MAX_TIMEOUT_SECONDS, MIN_TIMEOUT_SECONDS
@@ -312,6 +313,11 @@ def register(registry) -> None:
             "max_confirm_attempts": integer_schema(minimum=1, maximum=200)},
             required=["kind", "name", "record_path", "max_fee_per_gas", "max_total_fee"]))
     def _publish(params):
+        if configured() and "chain_id" not in params:
+            raise ValidationError("Set the PT chain_id explicitly in dual mode.")
+        chain = os.getenv("DCN_PT_CHAIN_ID", "").strip()
+        if configured() and chain and chain != str(params.get("chain_id")):
+            raise ValidationError("This host pins a different PT network.")
         with context_from_params(params) as ctx:
             record = resolve_artifact_path(params["record_path"])
             if configured() and record.relative_to(artifact_root()).parts[0].lower() == "contracts":

@@ -13,7 +13,7 @@ from .errors import ValidationError
 
 def project() -> str:
     label = os.getenv("DCN_EVM_PROJECT", "").strip() or "local"
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", label):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", label):
         raise ValidationError("Invalid host project name.")
     return label
 
@@ -62,6 +62,17 @@ def _create(path, data: bytes) -> bool:
         return True
     finally:
         os.unlink(file.name)
+
+
+def pending_path(base_url: str, intent: dict):
+    # Identical requests share a durable key until the proposal is saved locally.
+    return _path("pending", hashlib.sha256(_bytes({"base_url": base_url, "intent": intent})).hexdigest())
+
+
+def begin_request(base_url: str, intent: dict, key: str):
+    marker = pending_path(base_url, intent)
+    _create(marker, _bytes({"idempotency_key": key}))
+    return marker, json.loads(marker.read_bytes())["idempotency_key"]
 
 
 def save(kind: str, value: dict) -> tuple[str, str]:

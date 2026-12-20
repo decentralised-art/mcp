@@ -37,6 +37,22 @@ class OfflineBackupTests(unittest.TestCase):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("out-of-scope fixture")
 
+    def test_external_registry_prevents_replaying_a_valid_older_snapshot(self):
+        registry = self.work / "registry"
+        registry.mkdir(mode=0o700)
+        older = helper.checkpointed("backup", self.source, self.snapshot, "sample", registry)
+        with patch("decentralised_art_mcp.artifacts.artifact_root", return_value=self.source):
+            records.save("requests", {"intent": "new durable intent"})
+            records.begin_request("http://127.0.0.1:18787/chain/contracts", {"chain_id": 31337}, "a"*32)
+        new_file = self.work / "new-copy"
+        current = helper.checkpointed("backup", self.source, new_file, "sample", registry)
+        self.assertNotEqual(current, older)
+        with self.assertRaisesRegex(ValueError, "latest snapshot"):
+            helper.checkpointed("restore", self.target, self.snapshot, "sample", registry, older)
+        self.assertFalse(self.target.exists())
+        helper.checkpointed("restore", self.target, new_file, "sample", registry, current)
+        self.assertTrue(list((self.target / "contracts/projects/sample/pending").glob("*.json")))
+
     def snapshot_project(self):
         return helper.backup(self.source, self.snapshot, "sample")
 

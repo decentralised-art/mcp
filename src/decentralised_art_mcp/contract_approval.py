@@ -40,12 +40,12 @@ def pt_signer(account):
     return account
 
 
-def message(digest: str, record: dict) -> str:
+def message(digest: str, record: dict, *, retry: int | None = None) -> str:
     """Every field comes from validated local bytes, never from tool-supplied caps."""
     intent, prepared = record["intent"], record["prepared"]
     validate_request("POST_contractPrepare", intent)
     validate_response("POST_contractPrepare", prepared)
-    tx = checked_transaction(intent, prepared)
+    tx = checked_transaction(intent, prepared, retry=retry)
     if record["base_url"] != os.getenv("DCN_CONTRACTS_URL", "").strip().rstrip("/"):
         raise ValidationError("Approval origin differs from the configured EVM service.")
     sender = _address("DCN_EVM_SENDER")
@@ -61,6 +61,11 @@ def message(digest: str, record: dict) -> str:
         "max_total_wei": prepared["max_cost"], "expires_at_unix": prepared["expires_at"],
         "data_hash": "0x" + keccak(hexstr=tx["data"]).hex(),
     }
+    if retry is not None:
+        previous = records.submitted(digest)
+        if not previous or previous["id"] != prepared["id"] or retry < 0:
+            raise ValidationError("An existing submission and attempt number are required.")
+        details.update(retry_unknown=retry, tx_hash=previous["tx_hash"], allow_expired_retry=retry > 0)
     return "DCN EVM approval v1\n" + json.dumps(details, sort_keys=True, ensure_ascii=True, indent=2)
 
 
@@ -75,14 +80,14 @@ def _verify(text: str, signature: str) -> None:
         raise ValidationError("Independent approval does not match this proposal.")
 
 
-def authorize(digest: str, record: dict) -> None:
+def authorize(digest: str, record: dict, *, retry: int | None = None) -> None:
     if (os.getenv("DCN_EVM_TEST_ONLY") == "hardhat-31337"
             and record["intent"]["chain_id"] == 31337
             and record["base_url"] == "http://127.0.0.1:18787/chain/contracts"
             and os.getenv("API_BASE") == "http://127.0.0.1:18787/chain"
             and not any(os.getenv(k) for k in ("PRIVATE_KEY", "DCN_EVM_SENDER", "DCN_EVM_APPROVER"))):
         return
-    text = message(digest, record)
+    text = message(digest, record, retry=retry)
     try:
         signature = records.approval_path(digest).read_text(encoding="ascii").strip()
     except OSError as exc:
@@ -93,6 +98,7 @@ def authorize(digest: str, record: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Review one proposal or import a signature from an external EIP-191 wallet.")
     parser.add_argument("proposal_id")
+    parser.add_argument("--retry-unknown", type=int, help="Reapprove only this exact unknown submission attempt")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--import-signature", action="store_true", help="Read one personal_sign signature from stdin")
     mode.add_argument("--revoke", action="store_true", help="Remove this local grant before signing")
@@ -103,9 +109,9 @@ def main() -> None:
             records.approval_path(digest).unlink(missing_ok=True)
             return
         record = records.load("proposals", digest)
-        if records.submitted(digest) is not None:
+        if records.submitted(digest) is not None and args.retry_unknown is None:
             raise ValidationError("Already submitted. Check the transaction status.")
-        text = message(digest, record)
+        text = message(digest, record, retry=args.retry_unknown)
         if not args.import_signature:
             sys.stdout.write(text)
             return

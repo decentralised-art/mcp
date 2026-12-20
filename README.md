@@ -24,6 +24,9 @@ HTTP(S) address at `/chain/contracts` or `/contracts` and configure
 `DCN_CONTRACTS_API_KEY` in the host's secret settings. Remote URLs are rejected.
 With both services enabled, the host pins PT requests to `API_BASE`, defaulting
 to `http://127.0.0.1:18787/chain`. PT-only profiles retain their previous default.
+Partial EVM configuration stops startup. Dual mode requires a local PT
+gateway, an explicit publication chain, and a `DCN_EVM_PROJECT` matching
+the API project. See [offline backup and recovery](BACKUP.md) before migration.
 Reserve `DCN_EVM_SENDER` for transactions and set `DCN_EVM_APPROVER` to a
 separate external wallet's public address. The offline `dcn-evm-approval`
 command imports its signature for each exact proposal. Signing is disabled

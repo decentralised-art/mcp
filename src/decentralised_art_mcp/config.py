@@ -61,9 +61,15 @@ def default_artifact_root() -> str:
     return ARTIFACT_ROOT_FOLDER
 
 
+def evm_requested() -> bool:
+    return any(_setting(k) for k in ("DCN_CONTRACTS_URL", "DCN_CONTRACTS_API_KEY", "DCN_EVM_SENDER",
+                                     "DCN_EVM_APPROVER", "DCN_EVM_TEST_ONLY", "DCN_EVM_CHAIN_ID", "DCN_PT_CHAIN_ID")) or (
+        _env_string("DCN_EVM_PROJECT", "local") != "local")
+
+
 def pt_endpoint() -> str:
     fallback = "https://api.decentralised.art/chain"
-    if _setting("DCN_CONTRACTS_URL") and _setting("DCN_CONTRACTS_API_KEY"):
+    if evm_requested():
         fallback = "http://127.0.0.1:18787/chain"
     return _env_string("API_BASE", fallback)
 

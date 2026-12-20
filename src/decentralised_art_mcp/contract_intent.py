@@ -87,10 +87,10 @@ def intended_data(intent: dict) -> str:
         raise ValidationError("Cannot reproduce the transaction data from this ABI and arguments.") from exc
 
 
-def checked_transaction(intent: dict, proposal: dict) -> dict:
+def checked_transaction(intent: dict, proposal: dict, *, retry: int | None = None) -> dict:
     """Return only the validated EIP-1559 fields that should be signed."""
     tx = proposal["transaction"]
-    if proposal["expires_at"] <= time.time():
+    if retry is None and proposal["expires_at"] <= time.time():
         raise ValidationError("Preparation expired. Prepare a new transaction.")
     if tx["type"] != 2 or tx["chain_id"] != intent["chain_id"]:
         raise ValidationError("Transaction chain or type mismatch.")

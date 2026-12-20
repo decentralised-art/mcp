@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from eth_utils import is_checksum_address, to_checksum_address
+
 from .api_contracts import api_path, validate_request, validate_response
 
 SEPOLIA_CHAIN_ID = 11155111
@@ -189,8 +191,11 @@ class LifecycleClientMixin:
         deadline = prepared.get("deadline")
         if not isinstance(deadline, int) or deadline <= time.time():
             raise ValueError("Publication authorization has expired")
+        registry = tx["to"]
+        if registry != registry.lower() and not is_checksum_address(registry):
+            raise ValueError("Invalid publication registry checksum")
         signed = acct.sign_transaction({
-            "type": 2, "chainId": chain_id, "to": tx["to"], "data": tx["data"],
+            "type": 2, "chainId": chain_id, "to": to_checksum_address(registry), "data": tx["data"],
             "nonce": _quantity(signing.get("nonce"), "nonce"), "gas": gas,
             "maxFeePerGas": fee, "maxPriorityFeePerGas": tip, "value": 0,
         })

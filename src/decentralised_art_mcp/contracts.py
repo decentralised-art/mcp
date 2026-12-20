@@ -7,7 +7,8 @@ import re
 import requests
 
 from .api_contracts import api_path, validate_query, validate_request, validate_response
-from .config import DEFAULT_TIMEOUT
+from .config import DEFAULT_TIMEOUT, evm_requested, pt_endpoint
+from .contract_records import project
 from .errors import AuthConfigurationError, DecentralisedArtMcpError, ValidationError
 
 
@@ -16,7 +17,19 @@ class ContractError(DecentralisedArtMcpError):
 
 
 def configured() -> bool:
-    return all(os.getenv(name, "").strip() for name in ("DCN_CONTRACTS_URL", "DCN_CONTRACTS_API_KEY"))
+    if not evm_requested():
+        return False
+    if not all(os.getenv(name, "").strip() for name in ("DCN_CONTRACTS_URL", "DCN_CONTRACTS_API_KEY")):
+        raise AuthConfigurationError("Incomplete EVM settings. Configure both the loopback service URL and API key.")
+    test = os.getenv("DCN_EVM_TEST_ONLY", "").strip()
+    if test and (test != "hardhat-31337"
+                 or os.getenv("API_BASE") != "http://127.0.0.1:18787/chain"
+                 or os.getenv("DCN_CONTRACTS_URL") != "http://127.0.0.1:18787/chain/contracts"
+                 or any(os.getenv(k) != "31337" for k in ("DCN_PT_CHAIN_ID", "DCN_EVM_CHAIN_ID"))):
+        raise AuthConfigurationError("Test mode requires both local origins and both explicit 31337 chain IDs.")
+    if not re.fullmatch(r"https?://(?:127[.]0[.]0[.]1|localhost|\[::1\])(?::[0-9]{1,5})?/chain/?", pt_endpoint()):
+        raise AuthConfigurationError("Dual mode requires a local PT gateway.")
+    return True
 
 
 class ContractsClient:
@@ -38,7 +51,7 @@ class ContractsClient:
         self.timeout = timeout
         self.session = requests.Session()
         self.session.trust_env = False
-        self.session.headers.update({"Accept": "application/json", "X-DCN-Contracts-Key": key})
+        self.session.headers.update({"Accept": "application/json", "X-DCN-Contracts-Key": key, "X-DCN-Project": project()})
 
     def __enter__(self):
         return self
@@ -46,7 +59,20 @@ class ContractsClient:
     def __exit__(self, *_):
         self.session.close()
 
+    def preflight(self, prepared: dict, retry: int | None):
+        state = self.request("POST_contractStatus", {
+            "id": prepared["id"], "chain_id": prepared["transaction"]["chain_id"], "preflight": True})
+        if (state.get("preflight") is not True or state["id"] != prepared["id"]
+                or state["proposal"] != prepared or state["chain_id"] != prepared["transaction"]["chain_id"]
+                or (retry is None and state["status"] != "prepared")
+                or (retry is not None and state["attempts"] != retry)):
+            raise ContractError("The live proposal is no longer eligible for signing.")
+        return state
+
     def request(self, operation: str, payload: dict, *, address: str | None = None) -> dict:
+        chain = os.getenv("DCN_EVM_CHAIN_ID", "").strip()
+        if chain and "chain_id" in payload and str(payload["chain_id"]) != chain:
+            raise ValidationError("This host pins a different EVM network.")
         if address is not None and not re.fullmatch("0x[0-9a-fA-F]{40}", address):
             raise ValidationError("Invalid contract address.")
         path = api_path(operation, **({"address": address} if address is not None else {}))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -12,7 +13,7 @@ from contextlib import contextmanager, ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-KINDS = ("proposals", "submitted", "approvals", "requests", "compiled", "compiler-inputs", "results")
+KINDS = ("pending", "proposals", "submitted", "approvals", "requests", "compiled", "compiler-inputs", "results")
 VERSION = 1
 MAX_RECORD = 128 * 1024 * 1024
 
@@ -82,7 +83,11 @@ def _inventory(directory: Path, project: str, dest: Path | None = None, *, resto
                     else:
                         value = json.loads(data)
                         _check(isinstance(value, dict), "Invalid JSON record")
-                        if kind == "submitted":
+                        if kind == "pending":
+                            _check(set(value) == {"idempotency_key"} and
+                                   bool(re.fullmatch("[0-9a-f]{32}", value["idempotency_key"])),
+                                   "Invalid recovery key")
+                        elif kind == "submitted":
                             _check(set(value) == {"id", "tx_hash"} and
                                    all(isinstance(v, str) and re.fullmatch(r"0x[a-fA-F0-9]{64}", v)
                                        for v in value.values()),
@@ -155,6 +160,45 @@ def restore(snapshot: Path, root: Path, project: str, expected: str) -> None:
         _check(json.loads(_inventory(target, project)) == audit, "Restored state failed verification")
 
 
+@contextmanager
+def latest_checkpoint(directory: Path, project: str):
+    """The registry survives rollback of either a snapshot or an MCP root."""
+    _scope(project)
+    with _directory(directory) as fd:
+        name = f"latest-{project}.json"
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+        with os.fdopen(os.open(name + ".lock", flags, 0o600, dir_fd=fd), "r+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                current = json.loads(_read(fd, name))
+                _check(current["project"] == project, "Unexpected registry")
+            except FileNotFoundError:
+                current = {"project": project, "sequence": 0, "sha256": None}
+
+            def publish(digest):
+                data = json.dumps({"project": project, "sequence": current["sequence"] + 1,
+                                   "sha256": digest}).encode()
+                tmp = name + "." + os.urandom(12).hex()
+                _save(directory / tmp, data)
+                os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+                os.fsync(fd)
+
+            yield current["sha256"], publish
+
+
+def checkpointed(action, root, snapshot, project, registry, expected=None):
+    for path in (root, snapshot):
+        _check(not registry.is_relative_to(path) and not path.is_relative_to(registry),
+               "Use a separate protected registry")
+    with latest_checkpoint(registry, project) as (pinned, publish):
+        if action == "backup":
+            fingerprint = backup(root, snapshot, project)
+            publish(fingerprint)
+            return fingerprint
+        _check(action == "restore" and pinned and expected == pinned, "Restore requires the latest snapshot")
+        restore(snapshot, root, project, expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -165,17 +209,18 @@ def main():
         if action != "verify":
             command.add_argument("--offline", action="store_true", required=True, help="Confirm writers stopped")
             command.add_argument("--root", type=Path, required=True)
+            command.add_argument("--registry", type=Path, required=True)
         if action != "backup":
             command.add_argument("--sha256", required=True)
     args = parser.parse_args()
     try:
         if args.action == "backup":
-            print(backup(args.root, args.snapshot, args.project))
+            print(checkpointed("backup", args.root, args.snapshot, args.project, args.registry))
         elif args.action == "verify":
             verify(args.snapshot, args.project, args.sha256)
             print("Verified")
         else:
-            restore(args.snapshot, args.root, args.project, args.sha256)
+            checkpointed("restore", args.root, args.snapshot, args.project, args.registry, args.sha256)
             print("Restored without active approvals. Reconcile all proposals before enabling signing.")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Operation failed ({type(exc).__name__}). Check the offline procedure in BACKUP.md.\n")

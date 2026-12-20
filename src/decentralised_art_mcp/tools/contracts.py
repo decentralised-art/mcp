@@ -77,20 +77,35 @@ def _compile(client, params):
 def _prepare(client, params):
     inline = params.pop("inline", False)
     intent = _with_artifact(params)
+    generated = "idempotency_key" not in intent
+    intent = {**intent}
     intent.setdefault("idempotency_key", secrets.token_hex(16))
     validate_request("POST_contractPrepare", intent)
     check_sender(intent["from"])
     intended_data(intent)  # Reject ambiguous signatures before consuming a nonce.
-    request_id, _ = records.save("requests", {"base_url": client.base_url, "intent": intent})
+    marker = None
+    request_id = None
     try:
+        if generated:
+            without_key = {k: v for k, v in intent.items() if k != "idempotency_key"}
+            marker, intent["idempotency_key"] = records.begin_request(
+                client.base_url, without_key, intent["idempotency_key"])
+        request_id, _ = records.save("requests", {"base_url": client.base_url, "intent": intent})
         prepared = client.request("POST_contractPrepare", intent)
         tx = checked_transaction(intent, prepared)
+        proposal_id, path = records.save("proposals", {
+            "base_url": client.base_url, "intent": intent, "prepared": prepared,
+        })
+        if marker is not None:
+            marker.unlink(missing_ok=True)
     except (ContractError, ValidationError) as exc:
         exc.details.update(idempotency_key=intent["idempotency_key"], request_id=request_id)
         raise
-    proposal_id, path = records.save("proposals", {
-        "base_url": client.base_url, "intent": intent, "prepared": prepared,
-    })
+    except OSError as exc:
+        raise ContractError(
+            "Local storage unavailable. Recover by status or repeat prepare with this exact key.",
+            details={"idempotency_key": intent["idempotency_key"], "request_id": request_id},
+        ) from exc
     summary = {**prepared, "transaction": dict(prepared["transaction"])}
     if not inline:
         summary["transaction"].pop("data")
@@ -112,38 +127,61 @@ def _send(client, params):
     intent, prepared = record["intent"], record["prepared"]
     if record["base_url"] != client.base_url or intent["chain_id"] != params["chain_id"]:
         raise ValidationError("Origin or chain changed. Prepare again.")
-    if records.submitted(digest) is not None:
+    previous = records.submitted(digest)
+    retry = params.get("retry_unknown")
+    if retry is not None and not previous:
+        raise ValidationError("Retry requires an existing submission record.")
+    if previous is not None and retry is None:
         raise ValidationError("Submission already recorded. Use core.evm_confirm with this proposal_id.")
     validate_request("POST_contractPrepare", intent)
     validate_response("POST_contractPrepare", prepared)
-    tx = checked_transaction(intent, prepared)
+    tx = checked_transaction(intent, prepared, retry=retry)
     if (tx["maxFeePerGas"] > wei(params["max_fee_per_gas"], "max_fee_per_gas")
             or tx["value"] + tx["gas"] * tx["maxFeePerGas"] > wei(params["max_total_cost"], "max_total_cost")):
         raise ValidationError("Proposed transaction exceeds approved fee or total cost.")
-    authorize(digest, record)
+    authorize(digest, record, retry=retry)
+    status = client.preflight(prepared, retry)
+    if retry is not None:
+        missing = status["status"] == "prepared"
+        known = status["status"] == "unknown" and status.get("tx_hash") == previous["tx_hash"]
+        if (not (known or missing) or status["attempts"] != retry or status["chain_id"] != intent["chain_id"]
+                or status["proposal"] != prepared or status["id"] != previous["id"]
+                or status.get("tx_hash") not in (None, previous["tx_hash"])):
+            raise ValidationError("Status does not match the previous attempt.")
+        if missing:
+            checked_transaction(intent, prepared)  # No expired first submissions.
+        elif not retry:
+            raise ValidationError("Reconcile the latest submission before retrying.")
     account = context_from_params({"account_id": params.get("account_id")}).account()
     if intent["from"].lower() != account.address.lower():
         raise ValidationError("The chosen local account is not the prepared sender.")
     signed = account.sign_transaction(tx)
     reference = {"id": prepared["id"], "tx_hash": "0x" + bytes(signed.hash).hex()}
     body = {"id": prepared["id"], "raw_tx": "0x" + bytes(signed.raw_transaction).hex()}
+    if retry is not None:
+        if reference != previous:
+            raise ValidationError("Retry must reproduce the exact submitted transaction.")
+        if not missing:
+            body["retry_unknown"] = retry
     # Ensure no schema error can strand a transaction with an unused recovery record.
     try:
         validate_request("POST_contractSend", body)
     except ValidationError as exc:
         # The schema validator's default error can include the signed bytes.
         raise ValidationError("Signed transaction does not match the relay format.") from exc
-    if not records.claim(digest, reference):
+    if retry is None and not records.claim(digest, reference):
         raise ValidationError("Another submission claimed this proposal. Use core.evm_confirm.")
     try:
         result = client.request("POST_contractSend", body)
         if not _same_transaction(result, reference):
             raise ContractError("The relay returned a different transaction.")
     except ContractError as exc:
-        if (exc.details.get("status_code") == 409 and exc.details.get("reason") == "nonce_gap"
+        if (retry is None and (exc.details.get("status_code"), exc.details.get("reason")) in {
+                (409, "nonce_gap"), (503, "relay_disabled"), (503, "recovery_blocked"),
+                (409, "insufficient_funds")}
                 and records.release_nonce_gap(digest, reference)):
             raise ContractError(
-                "Rejected before relay because an earlier nonce is missing. Resolve it first, "
+                "Rejected before relay. Resolve the reported condition first, "
                 "then explicitly retry the same unexpired proposal with approval.",
                 details={**exc.details, "proposal_id": digest},
             ) from exc
@@ -223,8 +261,16 @@ def _query(operation):
         if operation == "GET_contractCreations":
             if (data["coverage"]["chain_id"] != params["chain_id"]
                     or any((item.get(key) or "").lower() != params[key].lower()
-                           for item in data["items"] for key in ("address", "creator", "selector") if key in params)):
+                           for item in data["items"] for key in ("address", "creator") if key in params)
+                    or any("used" in params and item.get("used") is not params["used"] for item in data["items"])):
                 raise ContractError("Creation data does not match the requested filters.")
+            if "selector" in params:
+                scope = params.get("selector_scope", "any")
+                for item in data["items"]:
+                    created = (item.get("selector") or "").lower() == params["selector"].lower()
+                    used = item.get("matched_usage") is True
+                    if not ((scope != "usage" and created) or (scope != "creation" and used)):
+                        raise ContractError("The selector does not match the requested operation.")
         if operation == "GET_contractDeployments":
             if any(item["chain_id"] != params["chain_id"] for item in data["items"]):
                 raise ContractError("The catalogue returned a deployment on a different chain.")
@@ -304,7 +350,7 @@ def register(registry, *, include_optional=False) -> None:
         ("ready", "GET_contractReady", "Check RPC readiness and enabled capabilities. A successful response may report ready=false."),
         ("metrics", "GET_contractMetrics", "Read service metrics when authorized."),
         ("status", "POST_contractStatus", "Recover the recorded proposal by chain_id and either id or idempotency_key. Does not relay."),
-        ("update_watch", "POST_contractUpdateWatch", "Disable or reanchor a role. Supply its previous start_hash as expected_hash."),
+        ("update_watch", "POST_contractUpdateWatch", "Disable, replace or reanchor a role. Supply expected_version and expected_hash from watch."),
         ("creations", "GET_contractCreations", "Search observed creations including external factories. Check coverage and rollback."),
         ("health", "GET_contractHealth", "Check the configured EVM chain and available Solidity compilers."),
         ("deployments", "GET_contractDeployments", "Search registered deployments by name or address, canonical method or ABI input types, provenance or indexed usage."),
@@ -367,7 +413,7 @@ def register(registry, *, include_optional=False) -> None:
     tool("send", "Sign an exact reviewed proposal locally and broadcast it once. Spends real funds. Requires explicit "
          "independent host approval and decimal wei caps including ETH value. Use core.evm_confirm after any uncertain result.",
          _send, {"proposal_id": LOCAL_ID, "chain_id": CHAIN_ID, "approve": {"type": "boolean", "enum": [True]},
-                 "account_id": string_schema(min_length=1), "max_fee_per_gas": AMOUNT, "max_total_cost": AMOUNT},
+                 "retry_unknown": {**integer_schema(minimum=0), "description": "Explicit recovery only. Exact status.attempts and an independent retry approval required."}, "account_id": string_schema(min_length=1), "max_fee_per_gas": AMOUNT, "max_total_cost": AMOUNT},
          ["proposal_id", "chain_id", "approve", "max_fee_per_gas", "max_total_cost"])
     confirm = input_schema("POST_contractConfirm")
     tool("confirm", "Check a submitted proposal_id or an externally broadcast pair of preparation id and tx_hash. "

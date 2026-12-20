@@ -4,7 +4,7 @@ Run `scripts/backup_contracts.py` from the MCP checkout on a POSIX host using Py
 
 ## Scope and trust
 
-The snapshot includes one project's requests, proposals, submitted transaction guards, compiled artifacts, retained compiler inputs, saved results and approval evidence. Approval signatures remain in the offline snapshot. Restore never installs grants. Treat snapshots as highly sensitive, including source code and signatures that could still authorize a pending operation. Use encrypted, owner-only storage and an independent protected register for the latest snapshot fingerprint and time. The tool writes plaintext files with owner-only permissions. SHA-256 integrity checking relies on the operator supplying a trusted fingerprint.
+The snapshot includes one project's in-flight recovery keys, requests, proposals, submitted transaction guards, compiled artifacts, retained compiler inputs, saved results and approval evidence. Approval signatures remain in the offline snapshot. Restore never installs grants. Treat snapshots as highly sensitive, including source code and signatures that could still authorize a pending operation. Use encrypted, owner-only storage and an independent protected register for the latest snapshot fingerprint and time. The tool writes plaintext files with owner-only permissions. SHA-256 integrity checking relies on the operator supplying a trusted fingerprint.
 
 Account directories, signing keys, host configuration, PT publication records, other projects and the API database are outside the allowlist. Back up these systems separately under their own recovery policies. Keep secrets out of submitted source and arguments. Any secret embedded in an artifact will also be present in its copy.
 
@@ -12,10 +12,11 @@ Account directories, signing keys, host configuration, PT publication records, o
 
 1. Stop all MCP processes for this root and all approval imports, revocations and wallet operations. Coordinate with the API owner to preserve its proposal and transaction journal at the same cut. The offline flag records an operator assertion. The helper checks for changes across scans but cannot stop another writer.
 2. Use absolute physical paths with existing trusted parents. The snapshot directory must be new and outside the artifact root. Symlinks and hard-linked records are rejected. Each record must fit within 128 MiB.
-3. Save the printed fingerprint independently, then verify the copy on the recovery medium.
+3. Use the same private, pre-created, durable registry outside the snapshot and artifact directories for every offline backup and restore. The CLI atomically advances a per-project checkpoint after a verified capture. Restore requires that latest digest even if an older snapshot passes standalone verification. The register cannot detect simultaneous rollback of all copies or changes never captured. Preserve the independent API journal and reconcile the wallet before resuming.
+4. Save the printed fingerprint independently, then verify the copy on the recovery medium.
 
 ```sh
-python3 scripts/backup_contracts.py backup --offline --project example \
+python3 scripts/backup_contracts.py backup --offline --registry /srv/checkpoints --project example \
   --root /srv/dcn/artifacts --snapshot /vault/example-001
 python3 scripts/backup_contracts.py verify --project example \
   --snapshot /vault/example-001 --sha256 "$TRUSTED_SHA256"
@@ -28,7 +29,7 @@ Record snapshots alongside releases and after submissions. Keep prior versions u
 Keep signing disabled. Use a new directory even for retries. Restore refuses an existing root, including an empty one, so a newer submission ledger cannot be overwritten.
 
 ```sh
-python3 scripts/backup_contracts.py restore --offline --project example \
+python3 scripts/backup_contracts.py restore --offline --registry /srv/checkpoints --project example \
   --snapshot /vault/example-001 --sha256 "$TRUSTED_SHA256" \
   --root /srv/dcn/recovery-001
 ```

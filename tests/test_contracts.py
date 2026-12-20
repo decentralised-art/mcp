@@ -18,7 +18,8 @@ from eth_utils import keccak
 from decentralised_art_mcp import contract_approval, contract_records
 from decentralised_art_mcp.context import clear_runtime_overrides, context_from_params, set_runtime_overrides
 from decentralised_art_mcp.contract_intent import intended_data
-from decentralised_art_mcp.errors import ValidationError
+from decentralised_art_mcp.contracts import ContractsClient
+from decentralised_art_mcp.errors import AuthConfigurationError, ValidationError
 from decentralised_art_mcp.server import build_registries
 
 
@@ -51,8 +52,17 @@ class ContractsTests(unittest.TestCase):
         enable(patch("decentralised_art_mcp.artifacts.DEFAULT_ARTIFACT_ROOT", directory.name))
         enable(patch.dict(os.environ, DCN_CONTRACTS_URL=URL, DCN_CONTRACTS_API_KEY=KEY,
                           API_BASE="http://127.0.0.1:18787/chain", PRIVATE_KEY="", DCN_EVM_SENDER="",
-                          DCN_EVM_APPROVER="", DCN_EVM_TEST_ONLY="hardhat-31337", DCN_EVM_PROJECT="local"))
+                          DCN_EVM_APPROVER="", DCN_EVM_TEST_ONLY="hardhat-31337", DCN_EVM_PROJECT="local",
+                          DCN_EVM_CHAIN_ID="31337", DCN_PT_CHAIN_ID="31337"))
         self.http = enable(patch("requests.Session.request", autospec=True))
+        # Isolate tests for the send transport. Other cases exercise the live
+        # preflight contract here and the complete signer in the stdio suite.
+        self.preflight = ContractsClient.preflight
+        def preflight(client, prepared, retry):
+            if retry is not None:
+                return self.preflight(client, prepared, retry)
+            return {"status": "prepared", "preflight": True}
+        enable(patch.object(ContractsClient, "preflight", preflight))
         self.registry, _ = build_registries()
         self.intent = {"kind": "deploy", "chain_id": CHAIN, "from": self.owner.address,
                        "name": "Text", "bytecode": CODE, "abi": []}
@@ -81,10 +91,105 @@ class ContractsTests(unittest.TestCase):
         return {"proposal_id": proposal["proposal_id"], "chain_id": CHAIN, "approve": True,
                 "max_fee_per_gas": "10", "max_total_cost": "1000000"}
 
+    def test_missing_local_proposal_recovers_same_key(self):
+        save = contract_records.save
+
+        def no_space(kind, value):
+            if kind == "proposals":
+                raise OSError("no space")
+            return save(kind, value)
+
+        self.http.return_value = response(self.prepared)
+        with patch.object(contract_records, "save", no_space):
+            details = self.reject("prepare", **self.intent)["details"]
+        self.assertEqual(len(details["request_id"]), 64)
+        recovered = self.proposal()
+        self.assertEqual(recovered["idempotency_key"], details["idempotency_key"])
+        self.assertEqual(recovered["request_id"], details["request_id"])
+        self.assertNotEqual(self.proposal()["idempotency_key"], details["idempotency_key"])
+
+    def test_claim_survives_failure_before_service_receives_request(self):
+        proposal = self.proposal()
+        options = self.approved(proposal)
+        self.http.side_effect = requests.Timeout()
+        failed = self.reject("send", **options)["details"]
+        self.http.side_effect = [
+            response({"id": HASH, "chain_id": CHAIN, "preflight": True, "attempts": 0, "status": "prepared",
+                      "proposal": self.prepared}),
+            response({"id": HASH, "tx_hash": failed["tx_hash"], "status": "pending"})]
+        sent = self.invoke("send", **options, retry_unknown=0)
+        self.assertNotIn("retry_unknown", self.http.call_args.kwargs["json"])
+        self.assertEqual(sent["tx_hash"], failed["tx_hash"])
+        self.reject("send", **options)
+
+    def test_recovery_requires_new_approval_bound_to_attempt(self):
+        proposal = self.proposal()
+        digest = proposal["proposal_id"]
+        record = contract_records.load("proposals", digest)
+        signer = Account.create()
+        with patch.dict(os.environ, DCN_EVM_TEST_ONLY="", DCN_EVM_SENDER=self.owner.address,
+                        DCN_EVM_APPROVER=signer.address):
+            def install(retry):
+                msg = contract_approval.message(digest, record, retry=retry)
+                sig = "0x" + bytes(signer.sign_message(encode_defunct(text=msg)).signature).hex()
+                contract_records.install_approval(digest, sig)
+            install(None)
+            contract_records.claim(digest, {"id": HASH, "tx_hash": HASH})
+            with self.assertRaises(ValidationError):
+                contract_approval.authorize(digest, record, retry=1)
+            contract_records.approval_path(digest).unlink()
+            install(1)
+            contract_approval.authorize(digest, record, retry=1)
+            with self.assertRaises(ValidationError):
+                contract_approval.authorize(digest, record, retry=2)
+
+    def test_explicit_unknown_retry_checks_original_before_relay(self):
+        proposal = self.proposal()
+        options = self.approved(proposal)
+        self.http.side_effect = requests.Timeout()
+        info = self.reject("send", **options)["details"]
+        base = {"id": HASH, "tx_hash": info["tx_hash"]}
+        status = {**base, "chain_id": CHAIN, "preflight": True, "status": "unknown", "attempts": 1, "proposal": self.prepared}
+        self.http.side_effect = [response(status), response(status), response({**base, "status": "pending"})]
+        self.reject("send", **options, retry_unknown=2)
+        self.assertEqual(self.invoke("send", **options, retry_unknown=1)["tx_hash"], base["tx_hash"])
+        body = self.http.call_args.kwargs["json"]
+        self.assertEqual(body["retry_unknown"], 1)
+        self.assertEqual("0x" + keccak(hexstr=body["raw_tx"]).hex(), base["tx_hash"])
+
+    def test_preflight_happens_before_accessing_a_signer(self):
+        proposal = self.proposal()
+        options = self.approved(proposal)
+        with patch.object(ContractsClient, "preflight", self.preflight):
+            for reason in ("insufficient_funds", "nonce_used", "proposal_changed"):
+                self.http.return_value = response({"code": reason}, 409)
+                err = self.reject("send", **options)
+                self.assertEqual(err["details"]["reason"], reason)
+                self.assertEqual(self.http.call_args.kwargs["json"],
+                                 {"chain_id": CHAIN, "preflight": True, "id": HASH})
+        self.load_account.assert_not_called()
+        self.assertIsNone(contract_records.submitted(proposal["proposal_id"]))
+
+    def test_incomplete_fixture_cannot_start(self):
+        for name in ("DCN_EVM_CHAIN_ID", "DCN_PT_CHAIN_ID", "API_BASE", "DCN_CONTRACTS_URL"):
+            with patch.dict(os.environ, {name: ""}), self.assertRaises(AuthConfigurationError):
+                build_registries()
+        self.http.assert_not_called()
+
+    def test_dual_mode_requires_pt_chain_and_local_origin(self):
+        with patch.dict(os.environ, API_BASE="https://invalid.invalid/chain"):
+            with self.assertRaises(AuthConfigurationError):
+                build_registries()
+        result = self.registry.invoke("core.publish_entity", {
+            "kind": "connector", "name": "local", "record_path": "pt/example.json",
+            "max_fee_per_gas": 10, "max_total_fee": 1000})
+        self.assertIn("chain_id", result["error"]["message"])
+        self.http.assert_not_called()
+
     def test_opt_in_and_isolated_service_key(self):
         with patch.dict(os.environ, DCN_CONTRACTS_API_KEY=""):
-            registry, _ = build_registries()
-            self.assertEqual(registry.invoke("core.evm_health", {})["error"]["code"], "tool_not_found")
+            with self.assertRaises(AuthConfigurationError):
+                build_registries()
         for url in ("http://untrusted.invalid/contracts", "https://host.invalid/contracts",
                     "https://key@127.0.0.1/contracts", "https://localhost.invalid/contracts",
                     "http://localhost:65536/contracts", "https://127.0.0.1/other/contracts",
@@ -203,7 +308,7 @@ class ContractsTests(unittest.TestCase):
 
     def test_dependency_history_and_nullable_results(self):
         common = {"chain_id": CHAIN, "address": ADDRESS}
-        edge = {"from": ADDRESS, "to": None, "role": "source", "block_number": 9,
+        edge = {"version": 1, "from": ADDRESS, "to": None, "role": "source", "block_number": 9,
                 "block_hash": HASH, "source": "getter", "tx_hash": None}
         self.http.return_value = response({**common, "direction": "out", "edges": [edge], "truncated": False})
         graph = self.invoke("dependencies", **common, at_block=10, direction="out", history=True)
@@ -221,7 +326,7 @@ class ContractsTests(unittest.TestCase):
                 "inputs": [], "outputs": [{"type": "address", "name": ""}]}]
         rule = {"role": "s", "getter": "source()"}
         request = {**target, "abi": abi, "from_block": 8, "dependencies": [rule]}
-        role = {"role": "s", "from_block": 8, "indexed_through": None, "failed": False}
+        role = {"version": 1, "start_hash": HASH, "role": "s", "from_block": 8, "indexed_through": None, "failed": False}
         state = {**target, "tip": 10, "tracked": 1, "failed": 0, "roles": [role]}
         self.http.return_value = response(state)
         for _ in range(2):
@@ -451,7 +556,7 @@ class ContractsTests(unittest.TestCase):
         self.load_account.assert_not_called()
 
     def test_dedicated_sender_and_pinned_pt_origin_for_dual_mode(self):
-        with patch.dict(os.environ, DCN_EVM_SENDER=self.owner.address, API_BASE=""):
+        with patch.dict(os.environ, DCN_EVM_SENDER=self.owner.address, API_BASE="", DCN_EVM_TEST_ONLY=""):
             self.assertEqual(context_from_params({}).api_base, "http://127.0.0.1:18787/chain")
             with self.assertRaises(ValidationError):
                 context_from_params({"api_base": "http://elsewhere.invalid"})
@@ -464,14 +569,14 @@ class ContractsTests(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     contract_approval.pt_signer(self.owner)
             result = self.registry.invoke("core.publish_entity", {
-                "kind": "connector", "name": "local", "record_path": "contracts/submitted/test.json",
+                "kind": "connector", "name": "local", "chain_id": CHAIN, "record_path": "contracts/submitted/test.json",
                 "max_fee_per_gas": 10, "max_total_fee": 1000})
             self.assertFalse(result["ok"])
             self.assertIn("PT record path", result["error"]["message"])
             self.http.assert_not_called()
         with patch.dict(os.environ, DCN_CONTRACTS_API_KEY=""):
-            self.assertEqual(context_from_params({"api_base": "http://127.0.0.1:8888"}).api_base,
-                             "http://127.0.0.1:8888")
+            with self.assertRaises(AuthConfigurationError):
+                context_from_params({"api_base": "http://127.0.0.1:8888"})
 
     def test_preflight_canonical_signature_and_recovery_key_before_network(self):
         abi = [{"type": "function", "name": "set", "inputs": [{"type": "uint256"}], "outputs": []}]
