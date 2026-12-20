@@ -239,6 +239,159 @@ class ContractsTests(unittest.TestCase):
         self.http.assert_not_called()
         self.load_account.assert_not_called()
 
+    def test_only_explicit_nonce_gap_allows_manual_retry_before_expiry(self):
+        params = self.approved(self.proposal())
+        self.http.return_value = response({"code": "nonce_gap"}, 409)
+        error = self.reject("send", **params)
+        self.assertIn("before relay", error["message"])
+        self.assertEqual(self.http.call_count, 2)
+        raw = self.http.call_args.kwargs["json"]["raw_tx"]
+        tx_hash = "0x" + keccak(hexstr=raw).hex()
+        self.reject("send", **{**params, "approve": False})
+        self.assertEqual(self.http.call_count, 2)
+        self.http.return_value = response({"status": "pending", "id": HASH, "tx_hash": tx_hash})
+        self.assertEqual(self.invoke("send", **params)["tx_hash"], tx_hash)
+        self.assertEqual(self.http.call_args.kwargs["json"]["raw_tx"], raw)
+        self.reject("send", **params)
+        self.assertEqual(self.http.call_count, 3)
+
+    def test_other_rejections_keep_the_one_shot_claim(self):
+        for i, (status, reason) in enumerate([(409, "nonce_used"), (422, "nonce_gap"), (503, "failed")]):
+            self.prepared["id"] = "0x" + str(i) * 64
+            params = self.approved(self.proposal())
+            self.http.return_value = response({"code": reason}, status)
+            self.reject("send", **params)
+            before = self.http.call_count
+            self.reject("send", **params)
+            self.assertEqual(self.http.call_count, before)
+
+    def test_discovery_uses_artifact_without_creation_bytes_and_binds_address_block(self):
+        self.http.return_value = response({"abi": ABI, "bytecode": CODE, "runtime_template": CODE,
+                                           "compiler": "0.8.30", "source_hashes": {"T.sol": HASH},
+                                           "warnings": [], "artifact_hash": HASH})
+        artifact = self.invoke("compile", sources={"T.sol": "contract Text {}"}, entry="T.sol", contract="Text")
+        args = {"chain_id": CHAIN, "address": ADDRESS, "block": 7, "artifact_id": artifact["artifact_id"]}
+        found = {"chain_id": CHAIN, "address": ADDRESS, "block_number": 7, "block_hash": HASH,
+                 "code_hash": HASH, "findings": [{"address": ADDRESS, "source": "literal", "evidence": "code"}],
+                 "dynamic_sites": [{"pc": 5, "op": "STATICCALL"}], "unresolved": [], "truncated": False}
+        self.http.return_value = response(found)
+        self.assertEqual(self.invoke("discover", **args), found)
+        self.assertEqual(self.http.call_args.args[1:], ("POST", URL + "/discover"))
+        self.assertEqual(self.http.call_args.kwargs["json"],
+                         {"chain_id": CHAIN, "address": ADDRESS, "block": 7, "abi": ABI})
+        for mismatch in ({"address": self.owner.address}, {"block_number": 9}, {"chain_id": 1}):
+            self.http.return_value = response({**found, **mismatch})
+            self.reject("discover", **args)
+        self.http.reset_mock()
+        self.reject("discover", **args, abi=ABI)
+        self.reject("discover", **args, rpc_url="invalid")
+        self.http.assert_not_called()
+        self.load_account.assert_not_called()
+
+    def test_execution_index_progress_and_gap(self):
+        args = {"chain_id": CHAIN}
+        pending = {**args, "from_block": 0, "tip": 10, "indexed_through": None, "block_hash": None,
+                   "complete": False, "transactions": 0, "failed_block": 0, "error": "trace_unavailable"}
+        self.http.return_value = response(pending)
+        self.assertEqual(self.invoke("index", **args, max_blocks=8), pending)
+        self.assertEqual(self.http.call_args.args[1:], ("POST", URL + "/index"))
+        self.assertEqual(self.http.call_args.kwargs["json"], {**args, "max_blocks": 8})
+        self.assertEqual(self.invoke("index_status", **args), pending)
+        self.assertEqual(self.http.call_args.args[1:], ("GET", URL + "/index"))
+        self.assertEqual(self.http.call_args.kwargs["params"], args)
+        self.http.return_value = response({**pending, "chain_id": 1})
+        self.reject("index", **args)
+        self.reject("index_status", **args)
+        self.http.reset_mock()
+        for limit in (0, 129, True):
+            self.reject("index", **args, max_blocks=limit)
+        self.reject("index_status", **args, max_blocks=1)
+        self.http.assert_not_called()
+        self.load_account.assert_not_called()
+
+    def test_historical_execution_binds_hash_and_validates_frames(self):
+        query = {"chain_id": CHAIN, "tx_hash": HASH}
+        frame = {"path": [], "op": "TX", "from": self.owner.address, "to": ADDRESS, "context": ADDRESS,
+                 "entered": True, "success": True, "reverted": False, "step": 0}
+        access = {"path": [], "op": "SLOAD", "from": ADDRESS, "to": ADDRESS, "slot": HASH,
+                  "step": 1, "reverted": False}
+        trace = {**query, "block_number": 7, "block_hash": HASH, "tx_index": 0, "success": True,
+                 "frames": [frame], "accesses": [access]}
+        self.http.return_value = response(trace)
+        self.assertEqual(self.invoke("execution", **query), trace)
+        self.assertEqual(self.http.call_args.args[1:], ("GET", URL + "/execution"))
+        self.assertEqual(self.http.call_args.kwargs["params"], query)
+        trace.update(data=CODE, return_data="0x", value="0", gas_used="21000", block_timestamp=100)
+        self.http.return_value = response(trace)
+        self.assertEqual(self.invoke("execution", **query), trace)
+        for mismatch in ({"tx_hash": "0x" + "ac" * 32}, {"chain_id": 1}, {"frames": []},
+                         {"block_timestamp": -1}, {"value": "-1"}, {"gas_used": 20},
+                         {"data": "0x1"}, {"return_data": "abc"},
+                         {"frames": [{**frame, "path": [-1]}]}, {"accesses": [{**access, "slot": CODE}]}):
+            self.http.return_value = response({**trace, **mismatch})
+            self.reject("execution", **query)
+        self.http.reset_mock()
+        self.reject("execution", chain_id=CHAIN, tx_hash=CODE)
+        self.http.assert_not_called()
+        self.load_account.assert_not_called()
+
+    def test_observation_response_binds_range_direction_kind_and_coverage(self):
+        query = {"chain_id": CHAIN, "address": ADDRESS, "direction": "in", "kind": "all",
+                 "from_block": 6, "to_block": 7}
+        scope = {"chain_id": CHAIN, "from_block": 0, "tip": 12, "indexed_through": 7, "block_hash": HASH,
+                 "complete": False, "transactions": 2, "failed_block": None, "error": None}
+        frame = {"path": [0], "op": "STATICCALL", "from": self.owner.address, "to": ADDRESS,
+                 "context": ADDRESS, "entered": True, "success": True, "reverted": True, "step": 2}
+        access = {"path": [0], "op": "BALANCE", "from": self.owner.address, "to": ADDRESS,
+                  "slot": None, "step": 3, "reverted": True}
+        row = {"block_hash": HASH, "tx_hash": HASH, "block_number": 7, "tx_index": 0}
+        call = {**row, "kind": "call", "frame": frame}
+        state = {**row, "kind": "access", "access": access}
+        result = {**query, "complete": True, "coverage": scope, "total": 2, "truncated": False,
+                  "items": [call, state]}
+        self.http.return_value = response(result)
+        self.assertEqual(self.invoke("observations", **query, strict=True), result)
+        self.assertEqual(self.http.call_args.args[1:], ("GET", URL + "/observations/" + ADDRESS))
+        self.assertEqual(self.http.call_args.kwargs["params"],
+                         {**{k: v for k, v in query.items() if k != "address"}, "strict": "true"})
+        for mismatch in ({"complete": False}, {"kind": "call"}, {"direction": "out"}, {"to_block": 9},
+                         {"coverage": {**scope, "chain_id": 1}}, {"items": [{**call, "access": access}]},
+                         {"items": [{**call, "frame": {**frame, "to": self.owner.address}}]},
+                         {"items": [{**call, "block_number": 8}]}, {"items": [{**state, "kind": "call"}]}):
+            self.http.return_value = response({**result, **mismatch})
+            self.reject("observations", **query, strict=True)
+        self.http.return_value = response({**result, "items": [call] * 100, "total": 200, "truncated": True})
+        summary = self.invoke("observations", **query)
+        self.assertTrue(summary["saved"] and summary["complete"] and summary["truncated"])
+        self.assertEqual(summary["coverage"], scope)
+        self.http.reset_mock()
+        self.reject("observations", **query, limit=201)
+        self.reject("observations", **{**query, "kind": "garbage"})
+        self.reject("observations", **{**query, "address": "../fake"})
+        self.http.assert_not_called()
+        self.load_account.assert_not_called()
+
+    def test_simulation_never_signs_and_preserves_a_revert(self):
+        inputs = {"chain_id": CHAIN, "to": ADDRESS, "data": CODE, "from": self.owner.address}
+        frame = {"path": [], "op": "TX", "from": self.owner.address, "to": ADDRESS, "context": ADDRESS,
+                 "entered": True, "success": False, "reverted": True, "step": 0}
+        simulated = {"chain_id": CHAIN, "to": ADDRESS, "data": CODE, "block_number": 5,
+                     "block_hash": HASH, "return_data": "0xdead", "result": [], "simulated": True,
+                     "success": False, "gas_used": "123", "frames": [frame], "accesses": []}
+        self.http.return_value = response(simulated)
+        self.assertEqual(self.invoke("simulate", **inputs), simulated)
+        self.assertEqual(self.http.call_args.args[1:], ("POST", URL + "/simulate"))
+        self.assertEqual(self.http.call_args.kwargs["json"], inputs)
+        for mismatch in ({"to": self.owner.address}, {"chain_id": 1}, {"success": True}, {"data": "0x"},
+                         {"simulated": False}, {"frames": [{**frame, "from": ADDRESS}]}):
+            self.http.return_value = response({**simulated, **mismatch})
+            self.reject("simulate", **inputs)
+        self.http.reset_mock()
+        self.reject("simulate", **inputs, method="read()")
+        self.reject("simulate", **inputs, approve=True)
+        self.http.assert_not_called()
+        self.load_account.assert_not_called()
+
     def test_overloaded_methods_tuples_bytes_and_large_integers(self):
         abi = [{"type": "function", "name": "run", "inputs": [{"type": "tuple[]", "components": [
             {"name": "x", "type": "uint256"}, {"name": "y", "type": "bytes"}]}]},

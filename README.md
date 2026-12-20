@@ -19,13 +19,14 @@ If you are a user of this repo, the important question is simple:
 
 ## Optional EVM contracts service
 
-To enable the eleven `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
+To enable the seventeen `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
 HTTP(S) address at `/chain/contracts` or `/contracts` and configure
 `DCN_CONTRACTS_API_KEY` in the host's secret settings. Remote URLs are rejected.
 This endpoint has its own credentials. The existing PT tools continue to use
 `API_BASE`. The [contracts guide](src/decentralised_art_mcp/resources/core/contracts.md)
 covers compilation, preview, local signing with explicit fee caps, recovery,
-catalogue reads, monitoring existing deployments and dependency history. It is also available offline through
+catalogue reads, configured dependencies, code inspection, indexed executions
+and traced simulations. It is also available offline through
 `core.documentation` with topic `contracts`.
 
 For an optional local integration check, start Hardhat at
@@ -34,6 +35,8 @@ For an optional local integration check, start Hardhat at
 two variables above for this fixture and run
 `PYTHONPATH=src .venv/bin/python scripts/test_contracts_local.py`. The check
 uses a new ephemeral test identity funded by the local Hardhat process.
+It exercises all 17 tools, including an event-free call with a dynamic target.
+A simulated alternative leaves no trace in the persisted transaction history.
 
 ## What users get
 

@@ -22,6 +22,8 @@ CONTRACTS_OPERATIONS = {
     "POST_contractConfirm", "POST_contractCall", "GET_contractDeployments",
     "GET_contractDeployment", "GET_contractDependencies", "GET_contractWatch",
     "GET_contractHealth", "POST_contractFollow",
+    "POST_contractDiscover", "POST_contractIndex", "GET_contractIndexStatus",
+    "GET_contractExecution", "GET_contractObservations", "POST_contractSimulate",
 }
 OPERATIONS = {
     *CONTRACTS_OPERATIONS,

@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import requests
+from eth_abi import encode
 from eth_account import Account
 from eth_utils import keccak
 
@@ -37,6 +38,11 @@ contract Reader {
         emit Changed(address(next));
     }
     function read() external view returns (string memory) { return source.title(); }
+    string public last;
+    function perform(Source guest) external returns (string memory) {
+        last = guest.title();
+        return last;
+    }
 }
 """
 
@@ -159,9 +165,47 @@ def exercise(owner):
         time.sleep(0.25)
     else:
         raise TimeoutError("Newly followed getter never caught up")
-    assert len(called) == 11
-    print(json.dumps({"ok": True, "chain": CHAIN, "calls": sorted(called),
-                      "history": ["B", "C"], "deployments": 3, "writes": 1}))
+    # B is absent from the current configured roles. A still uses B via a
+    # dynamic argument, without emitting events. Simulations must never enter history.
+    inspect = invoke("discover", chain_id=CHAIN, address=a, artifact_id=reader, inline=True)
+    assert any(f["source"] == "getter" and f["address"].lower() == c.lower() for f in inspect["findings"])
+    perform = {"to": a, "method": "perform(address)", "artifact_id": reader}
+    simulated = invoke("simulate", chain_id=CHAIN, **perform, args=[c], inline=True)
+    assert simulated["success"] and simulated["simulated"] and simulated["result"] == ["C"]
+    assert any(f["op"] == "STATICCALL" and f["to"] == c.lower() for f in simulated["frames"])
+    assert invoke("call", chain_id=CHAIN, to=a, method="last()")["result"] == [""]
+    hit = submit(kind="write", **perform, args=[b])
+    assert not hit["logs"]
+    assert invoke("call", chain_id=CHAIN, to=a, method="last()")["result"] == ["B"]
+    for _ in range(10):
+        progress = invoke("index", chain_id=CHAIN, max_blocks=16, timeout=60)
+        if progress["failed_block"] is not None:
+            raise RuntimeError(f"Trace index stalled: {progress}")
+        if (progress["indexed_through"] or 0) >= hit["block_number"]:
+            break
+    progress = invoke("index_status", chain_id=CHAIN)
+    assert progress["complete"] and progress["indexed_through"] >= hit["block_number"]
+    trace = invoke("execution", chain_id=CHAIN, tx_hash=hit["tx_hash"], inline=True)
+    assert trace["success"] and trace["block_hash"] == hit["block_hash"]
+    calldata = keccak(text="perform(address)")[:4] + encode(["address"], [b])
+    assert trace["data"].lower() == "0x" + calldata.hex()
+    assert trace["return_data"].lower() == "0x" + encode(["string"], ["B"]).hex()
+    assert trace["value"] == "0"
+    assert trace["gas_used"] == hit["gas_used"] and int(trace["gas_used"]) > 0
+    assert type(trace["block_timestamp"]) is int and trace["block_timestamp"] > 0
+    assert any(f["op"] == "STATICCALL" and f["to"] == b.lower() for f in trace["frames"])
+    assert any(a1["op"] == "SSTORE" and a1["to"] == a.lower() for a1 in trace["accesses"])
+    scope = {"chain_id": CHAIN, "direction": "in", "strict": True,
+             "from_block": simulated["block_number"], "to_block": hit["block_number"], "inline": True}
+    incoming = invoke("observations", address=b, **scope)
+    assert incoming["complete"] and not incoming["truncated"]
+    assert any(i["tx_hash"] == hit["tx_hash"] and i["frame"]["from"] == a.lower()
+               for i in incoming["items"])
+    assert invoke("observations", address=c, **scope)["total"] == 0
+    assert len(called) == 17
+    print(json.dumps({"ok": True, "chain": CHAIN, "calls": sorted(called), "indexed": progress["transactions"],
+                      "history": ["B", "C"], "deployments": 3, "writes": 2, "simulation": "C",
+                      "observed_call": "A -> B"}))
 
 
 if __name__ == "__main__":

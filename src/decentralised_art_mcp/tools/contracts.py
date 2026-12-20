@@ -43,7 +43,8 @@ def _compact(result: dict, inline: bool) -> dict:
     summary = {k: v for k, v in result.items() if k in (
         "chain_id", "address", "to", "tx_hash", "status", "id", "block_hash", "block_number",
         "contract_address", "direction", "total", "truncated", "name", "code_hash", "owner",
-        "tip", "tracked", "failed",
+        "tip", "tracked", "failed", "kind", "from_block", "to_block", "coverage", "complete",
+        "success", "tx_index", "simulated", "gas_used", "value", "block_timestamp",
     )}
     counts = {k: len(v) for k, v in result.items() if isinstance(v, list)}
     return {**summary, "result_id": digest, "result_path": path, "list_lengths": counts, "saved": True}
@@ -113,6 +114,13 @@ def _send(client, params):
         if not _same_transaction(result, reference):
             raise ContractError("The relay returned a different transaction.")
     except ContractError as exc:
+        if (exc.details.get("status_code") == 409 and exc.details.get("reason") == "nonce_gap"
+                and records.release_nonce_gap(digest, reference)):
+            raise ContractError(
+                "Rejected before relay because an earlier nonce is missing. Resolve it first, "
+                "then explicitly retry the same unexpired proposal with approval.",
+                details={**exc.details, "proposal_id": digest},
+            ) from exc
         raise ContractError(
             "Submission outcome uncertain. Confirm this exact hash before preparing another transaction.",
             details={**exc.details, **reference, "proposal_id": digest},
@@ -139,14 +147,30 @@ def _confirm(client, params):
     return _compact(result, inline)
 
 
+def _check_observations(data, params, address):
+    if data["coverage"]["chain_id"] != params["chain_id"]:
+        raise ContractError("The coverage belongs to a different chain.")
+    if data["kind"] != params.get("kind", "call"):
+        raise ContractError("The observation filter does not match the request.")
+    if params.get("strict") and not data["complete"]:
+        raise ContractError("Incomplete coverage returned for a strict query.")
+    if any(key in params and data[key] != params[key] for key in ("from_block", "to_block")):
+        raise ContractError("The observed block range does not match the request.")
+    endpoint = "from" if data["direction"] == "out" else "to"
+    for item in data["items"]:
+        record = item["frame"] if item["kind"] == "call" else item["access"]
+        if (data["kind"] not in ("all", item["kind"])
+                or not data["from_block"] <= item["block_number"] <= data["to_block"]
+                or (record[endpoint] or "").lower() != address.lower()):
+            raise ContractError("An observation falls outside the requested address, kind or block range.")
+
+
 def _query(operation):
     def invoke(client, params):
         inline = params.pop("inline", False)
-        # Detail and graph put the address in a path parameter. Follow and
-        # watch require it in the JSON body and query string respectively.
         address = params.get("address")
         path_address = None
-        if operation in ("GET_contractDeployment", "GET_contractDependencies"):
+        if operation in ("GET_contractDeployment", "GET_contractDependencies", "GET_contractObservations"):
             path_address = params.pop("address")
         data = client.request(operation, _with_artifact(params), address=path_address)
         if "chain_id" in params and data.get("chain_id", params["chain_id"]) != params["chain_id"]:
@@ -154,8 +178,22 @@ def _query(operation):
         if operation == "GET_contractDeployments":
             if any(item["chain_id"] != params["chain_id"] for item in data["items"]):
                 raise ContractError("The catalogue returned a deployment on a different chain.")
-        if operation == "GET_contractDependencies" and data["direction"] != params.get("direction", "out"):
-            raise ContractError("The dependency direction does not match the request.")
+        if operation in ("GET_contractDependencies", "GET_contractObservations"):
+            if data["direction"] != params.get("direction", "out"):
+                raise ContractError("The dependency direction does not match the request.")
+        if operation == "GET_contractObservations":
+            _check_observations(data, params, address)
+        if operation == "GET_contractExecution" and data["tx_hash"].lower() != params["tx_hash"].lower():
+            raise ContractError("The trace belongs to a different transaction.")
+        if isinstance(params.get("block"), int) and params["block"] != data["block_number"]:
+            raise ContractError("The response belongs to a different block.")
+        if operation == "POST_contractSimulate":
+            root = data["frames"][0]
+            if (root["path"] or (root["to"] or "").lower() != params["to"].lower()
+                    or root["success"] != data["success"]
+                    or ("from" in params and (root["from"] or "").lower() != params["from"].lower())
+                    or ("data" in params and params["data"].lower() != data["data"].lower())):
+                raise ContractError("The simulation trace does not match the request or result.")
         if address and data.get("address", "").lower() != address.lower():
             raise ContractError("The response belongs to a different deployment.")
         if "to" in params and data["to"].lower() != params["to"].lower():
@@ -190,18 +228,34 @@ def register(registry) -> None:
          "rules using a getter or event and field. Persists monitoring locally without signing or sending a transaction."),
         ("watch", "GET_contractWatch",
          "Read the dependency watcher's global tip. Supply address for per-role progress and failures."),
+        ("discover", "POST_contractDiscover",
+         "Inspect runtime code, proxy settings and address getters at a block. Supply optional abi or artifact_id. "
+         "Findings are candidates. Use observations to check actual calls."),
+        ("index", "POST_contractIndex",
+         "Advance the local historical index by up to max_blocks (1–128). Check complete, indexed_through "
+         "and failed_block. Writes only index data and spends no gas."),
+        ("index_status", "GET_contractIndexStatus",
+         "Read the contiguous transaction trace coverage and any blocking failure on this chain."),
+        ("execution", "GET_contractExecution",
+         "Read an indexed transaction by tx_hash, including nested call frames, attempts and state accesses."),
+        ("observations", "GET_contractObservations",
+         "Find indexed calls or state accesses involving address. Use direction in for incoming, kind all "
+         "for both types, and strict to reject incomplete block coverage. Page with limit and offset."),
+        ("simulate", "POST_contractSimulate",
+         "Trace a hypothetical call with frames, accesses, success and gas used. Supply a method with optional "
+         "abi or artifact_id, or raw data. Spends no funds and does not create historical records."),
         ("call", "POST_contractCall",
          "Read or simulate a contract method without signing. Use method and optional abi or artifact_id, or supply only data for a raw call."),
     ):
         schema = input_schema(operation)
         properties = schema["properties"]
         required = list(schema.get("required", []))
-        if name in ("deployment", "dependencies"):
+        if name in ("deployment", "dependencies", "observations"):
             properties["address"] = ADDRESS
             required.append("address")
-        if name == "call":
+        if name in ("call", "simulate", "discover"):
             properties["artifact_id"] = ARTIFACT
-        if name != "health":
+        if name not in ("health", "index", "index_status"):
             properties["inline"] = OUTPUT
         tool(name, description, _query(operation), properties, required)
     compile_schema = input_schema("POST_contractCompile")
@@ -209,7 +263,7 @@ def register(registry) -> None:
          "Pass the returned artifact_id to core.evm_prepare or core.evm_call. No signing.",
          _compile, {**compile_schema["properties"], "inline": OUTPUT}, compile_schema["required"])
     deploy, write = input_schema("POST_contractPrepare")["oneOf"]
-    tool("prepare", "Prepare an unsigned EIP-1559 transaction. For deploy supply name and artifact_id or abi plus bytecode. "
+    tool("prepare", "Prepare an unsigned EIP-1559 transaction and reserve its local nonce. For deploy supply name and artifact_id or abi plus bytecode. "
          "For write supply to and either data, or method with artifact_id or abi. Value is decimal wei. Review the saved proposal before sending.",
          _prepare, {**deploy["properties"], **write["properties"], "kind": {"type": "string", "enum": ["deploy", "write"]},
                     "artifact_id": ARTIFACT, "inline": {**boolean_schema(), "description": "Include full transaction data."}},

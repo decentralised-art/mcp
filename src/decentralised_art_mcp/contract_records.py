@@ -62,6 +62,18 @@ def claim(proposal_id: str, tx: dict) -> bool:
     return _create(_path("submitted", proposal_id), _bytes(tx))
 
 
+def release_nonce_gap(proposal_id: str, reference: dict) -> bool:
+    """Only the sender rejected before relay may release its own matching claim."""
+    path = _path("submitted", proposal_id)
+    try:
+        if path.read_bytes() != _bytes(reference):
+            return False
+        path.unlink()
+    except OSError:
+        return False
+    return True
+
+
 def submitted(proposal_id: str) -> dict | None:
     try:
         return json.loads(_path("submitted", proposal_id).read_bytes())
