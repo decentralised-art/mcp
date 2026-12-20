@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,3 +60,20 @@ class McpbTests(TestCase):
                 self.assertIn("core.documentation", tool_names)
                 self.assertIn("core.create_account", tool_names)
                 self.assertTrue(all(name.startswith("core.") for name in tool_names))
+
+    def test_build_is_reproducible_without_host_configuration_or_credentials(self):
+        with TemporaryDirectory() as output:
+            with patch.dict(os.environ, {}, clear=True):
+                clean = build_bundle(Path(output)).read_bytes()
+            with patch.dict(os.environ, DCN_CONTRACTS_URL="http://127.0.0.1:9888/contracts",
+                            DCN_CONTRACTS_API_KEY="fixture-sentinel", DCN_EVM_PROJECT="fixture-sentinel",
+                            PRIVATE_KEY="fixture-sentinel", API_BASE="http://127.0.0.1:9888/chain"):
+                configured = build_bundle(Path(output))
+            self.assertEqual(configured.read_bytes(), clean)
+            with zipfile.ZipFile(configured) as archive:
+                self.assertIsNone(archive.testzip())
+                manifest = json.loads(archive.read("manifest.json"))
+                self.assertTrue(manifest["user_config"]["contracts_api_key"]["sensitive"])
+                self.assertEqual(sum(t["name"].startswith("core.evm_") for t in manifest["tools"]), 23)
+                for name in archive.namelist():
+                    self.assertNotIn(b"fixture-sentinel", archive.read(name))

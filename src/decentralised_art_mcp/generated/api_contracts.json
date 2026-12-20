@@ -346,6 +346,418 @@
       },
       "security": []
     },
+    "GET_contractCreations": {
+      "method": "GET",
+      "path": "/contracts/creations",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "creator": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "cursor": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "selector": {
+            "pattern": "^0x[a-fA-F0-9]{8}$",
+            "type": "string"
+          },
+          "strict": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "coverage": {
+              "description": "Progress of the shared execution index on this network. Coverage applies only to transactions in the recorded block range. It excludes simulations, private reads and hypothetical future calls.\n",
+              "example": {
+                "block_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "chain_id": 31337,
+                "complete": false,
+                "error": null,
+                "failed_block": null,
+                "from_block": 0,
+                "indexed_through": 9,
+                "tip": 12,
+                "transactions": 4
+              },
+              "properties": {
+                "block_hash": {
+                  "description": "Hash of indexed_through when available.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "complete": {
+                  "description": "All block transactions from the configured start through tip have been traced.",
+                  "type": "boolean"
+                },
+                "error": {
+                  "description": "Indexing failure diagnostic, or null.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "failed_block": {
+                  "description": "First blocked height, if an indexing failure occurred.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "from_block": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "gap_count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "gaps": {
+                  "items": {
+                    "properties": {
+                      "attempts": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "block_number": {
+                        "description": "Block height on the configured network.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "EvmBlockNumber",
+                        "type": "integer"
+                      },
+                      "category": {
+                        "enum": [
+                          "temporary",
+                          "limit",
+                          "evidence"
+                        ],
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      },
+                      "receipts": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "block_number",
+                      "error",
+                      "attempts",
+                      "category",
+                      "receipts"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 64,
+                  "type": "array"
+                },
+                "indexed_through": {
+                  "description": "Last block in the contiguous indexed range, or null before the first block.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "receipt_count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "revision": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "scanned_through": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "source_state": {
+                  "type": "string"
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "tip": {
+                  "allOf": [
+                    {
+                      "description": "Block height on the configured network.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "title": "EvmBlockNumber",
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Confirmed block height targeted by this index."
+                },
+                "transactions": {
+                  "description": "Transaction count in the index.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "chain_id",
+                "from_block",
+                "tip",
+                "indexed_through",
+                "block_hash",
+                "complete",
+                "transactions",
+                "failed_block",
+                "error"
+              ],
+              "title": "EvmCoverage",
+              "type": "object"
+            },
+            "items": {
+              "items": {
+                "properties": {
+                  "address": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "block_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "block_number": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "creator": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "frame": {
+                    "description": "A root execution or nested EVM call or creation attempt. The caller's context, target and storage context may differ during delegated execution. Addresses can be null when unresolved, for example after a failed creation.\n",
+                    "properties": {
+                      "context": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Address whose storage is used by this frame."
+                      },
+                      "entered": {
+                        "description": "Whether execution steps were observed in the frame.",
+                        "type": "boolean"
+                      },
+                      "from": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Initiating account or execution context."
+                      },
+                      "op": {
+                        "description": "TX or CREATE at the root, or an EVM call or creation opcode.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Child positions from the root. The root has an empty path.",
+                        "items": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "reverted": {
+                        "description": "The frame or an ancestor reverted, including any effects of this frame.",
+                        "type": "boolean"
+                      },
+                      "step": {
+                        "description": "Position in the execution trace.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "success": {
+                        "description": "Local success before considering ancestor failures.",
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Target code address or created address."
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "op",
+                      "from",
+                      "to",
+                      "context",
+                      "entered",
+                      "success",
+                      "reverted",
+                      "step"
+                    ],
+                    "title": "EvmFrame",
+                    "type": "object"
+                  },
+                  "selector": {
+                    "description": "Outer transaction method selector when available.",
+                    "pattern": "^0x[a-fA-F0-9]{8}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tx_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "tx_index": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "address",
+                  "creator",
+                  "selector",
+                  "block_number",
+                  "block_hash",
+                  "tx_index",
+                  "tx_hash",
+                  "frame"
+                ],
+                "type": "object"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chain_id",
+            "coverage",
+            "complete",
+            "truncated",
+            "next_cursor",
+            "items"
+          ],
+          "title": "EvmCreations",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
     "GET_contractDependencies": {
       "method": "GET",
       "path": "/contracts/dependencies/{address}",
@@ -367,6 +779,11 @@
             "title": "EvmChainId",
             "type": "integer"
           },
+          "cursor": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
           "depth": {
             "default": 1,
             "maximum": 8,
@@ -382,6 +799,15 @@
             "type": "string"
           },
           "history": {
+            "default": false,
+            "type": "boolean"
+          },
+          "limit": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "strict": {
             "default": false,
             "type": "boolean"
           }
@@ -401,6 +827,13 @@
               "title": "EvmAddress",
               "type": "string"
             },
+            "at_block": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "chain_id": {
               "description": "Numeric chain ID. Requests must match the configured network.",
               "example": 31337,
@@ -408,6 +841,10 @@
               "minimum": 1,
               "title": "EvmChainId",
               "type": "integer"
+            },
+            "complete": {
+              "description": "Coverage of the requested graph. Independent of page size.",
+              "type": "boolean"
             },
             "direction": {
               "enum": [
@@ -433,6 +870,14 @@
                     "title": "EvmBlockNumber",
                     "type": "integer"
                   },
+                  "end_block": {
+                    "description": "Exclusive end of this relation, null while open.",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
                   "from": {
                     "description": "EVM account or contract address. Use lowercase or a valid checksum.",
                     "pattern": "^0x[a-fA-F0-9]{40}$",
@@ -441,6 +886,11 @@
                   },
                   "role": {
                     "type": "string"
+                  },
+                  "sequence": {
+                    "description": "Order within the block including initial declarations.",
+                    "minimum": -1,
+                    "type": "integer"
                   },
                   "source": {
                     "description": "Origin of this edge. Declared edges come from submitted metadata.",
@@ -482,6 +932,44 @@
               },
               "maxItems": 500,
               "type": "array"
+            },
+            "failed": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "indexed_through": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "revision": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "scope": {
+              "enum": [
+                "registered_roles"
+              ],
+              "type": "string"
+            },
+            "tip": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "tracked": {
+              "minimum": 0,
+              "type": "integer"
             },
             "truncated": {
               "description": "True when the traversal reached a result bound and data may be omitted.",
@@ -724,6 +1212,117 @@
                   "maxItems": 32,
                   "title": "EvmDependencies",
                   "type": "array"
+                },
+                "provenance": {
+                  "description": "Operator-supplied ABI or artifact metadata is not proof of authorship.",
+                  "properties": {
+                    "abi_status": {
+                      "enum": [
+                        "declared"
+                      ],
+                      "type": "string"
+                    },
+                    "artifact_hash": {
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "artifact_status": {
+                      "description": "Compiled means this service matched the supplied ABI and creation bytecode against its local compiler result. The on-chain runtime may differ, for example when a constructor sets immutable values.",
+                      "enum": [
+                        "compiled",
+                        "declared"
+                      ],
+                      "type": "string"
+                    },
+                    "beacon": {
+                      "description": "An EVM address or null when no address is set.",
+                      "pattern": "^0x[a-fA-F0-9]{40}$",
+                      "title": "EvmOptionalAddress",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "block_number": {
+                      "description": "Block height on the configured network.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "title": "EvmBlockNumber",
+                      "type": "integer"
+                    },
+                    "code_hash": {
+                      "description": "A 32-byte identifier encoded as hexadecimal.",
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "title": "EvmHash",
+                      "type": "string"
+                    },
+                    "compiler": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "creation_hash": {
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "implementation": {
+                      "description": "An EVM address or null when no address is set.",
+                      "pattern": "^0x[a-fA-F0-9]{40}$",
+                      "title": "EvmOptionalAddress",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "implementation_code_hash": {
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "initcode_hash": {
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "owner_role": {
+                      "enum": [
+                        "deployer"
+                      ],
+                      "type": "string"
+                    },
+                    "runtime_template_hash": {
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "runtime_template_matches": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "version_status": {
+                      "enum": [
+                        "known",
+                        "unknown"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
                 }
               },
               "required": [
@@ -771,6 +1370,23 @@
           "q": {
             "maxLength": 128,
             "type": "string"
+          },
+          "q_abi": {
+            "type": "string"
+          },
+          "q_method": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "q_status": {
+            "enum": [
+              "compiled",
+              "declared"
+            ],
+            "type": "string"
+          },
+          "q_used": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -884,6 +1500,10 @@
             "title": "EvmChainId",
             "type": "integer"
           },
+          "receipt_only": {
+            "default": false,
+            "type": "boolean"
+          },
           "tx_hash": {
             "description": "A 32-byte identifier encoded as hexadecimal.",
             "pattern": "^0x[a-fA-F0-9]{64}$",
@@ -901,6 +1521,311 @@
       "response_schemas": {
         "200": {
           "description": "An indexed transaction and its execution evidence on the configured network.",
+          "oneOf": [
+            {
+              "properties": {
+                "frames": {
+                  "items": {
+                    "description": "A root execution or nested EVM call or creation attempt. The caller's context, target and storage context may differ during delegated execution. Addresses can be null when unresolved, for example after a failed creation.\n",
+                    "properties": {
+                      "context": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Address whose storage is used by this frame."
+                      },
+                      "entered": {
+                        "description": "Whether execution steps were observed in the frame.",
+                        "type": "boolean"
+                      },
+                      "from": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Initiating account or execution context."
+                      },
+                      "op": {
+                        "description": "TX or CREATE at the root, or an EVM call or creation opcode.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Child positions from the root. The root has an empty path.",
+                        "items": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "reverted": {
+                        "description": "The frame or an ancestor reverted, including any effects of this frame.",
+                        "type": "boolean"
+                      },
+                      "step": {
+                        "description": "Position in the execution trace.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "success": {
+                        "description": "Local success before considering ancestor failures.",
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Target code address or created address."
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "op",
+                      "from",
+                      "to",
+                      "context",
+                      "entered",
+                      "success",
+                      "reverted",
+                      "step"
+                    ],
+                    "title": "EvmFrame",
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "receipt_only": {
+                  "enum": [
+                    false
+                  ],
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "properties": {
+                "accesses": {
+                  "items": {
+                    "description": "A state or account access observed during execution.",
+                    "properties": {
+                      "from": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Execution context making the access."
+                      },
+                      "op": {
+                        "description": "Observed EVM operation, for example SLOAD, SSTORE or BALANCE.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Path of the frame accessing the state.",
+                        "items": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "reverted": {
+                        "description": "The enclosing frame or one of its ancestors reverted.",
+                        "type": "boolean"
+                      },
+                      "slot": {
+                        "description": "Storage key, or null for an access without a slot.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "step": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "to": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Account whose state or code is accessed."
+                      },
+                      "value": {
+                        "description": "Word written by SSTORE or TSTORE if available. Check reverted. A word alone is not proof of a call.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "op",
+                      "from",
+                      "to",
+                      "slot",
+                      "step",
+                      "reverted"
+                    ],
+                    "title": "EvmAccess",
+                    "type": "object"
+                  },
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "frames": {
+                  "items": {
+                    "description": "A root execution or nested EVM call or creation attempt. The caller's context, target and storage context may differ during delegated execution. Addresses can be null when unresolved, for example after a failed creation.\n",
+                    "properties": {
+                      "context": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Address whose storage is used by this frame."
+                      },
+                      "entered": {
+                        "description": "Whether execution steps were observed in the frame.",
+                        "type": "boolean"
+                      },
+                      "from": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Initiating account or execution context."
+                      },
+                      "op": {
+                        "description": "TX or CREATE at the root, or an EVM call or creation opcode.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Child positions from the root. The root has an empty path.",
+                        "items": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "reverted": {
+                        "description": "The frame or an ancestor reverted, including any effects of this frame.",
+                        "type": "boolean"
+                      },
+                      "step": {
+                        "description": "Position in the execution trace.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "success": {
+                        "description": "Local success before considering ancestor failures.",
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "allOf": [
+                          {
+                            "description": "An EVM address or null when no address is set.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmOptionalAddress",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "description": "Target code address or created address."
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "op",
+                      "from",
+                      "to",
+                      "context",
+                      "entered",
+                      "success",
+                      "reverted",
+                      "step"
+                    ],
+                    "title": "EvmFrame",
+                    "type": "object"
+                  },
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "receipt_only": {
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "receipt_only",
+                "trace_available"
+              ]
+            }
+          ],
           "properties": {
             "accesses": {
               "items": {
@@ -964,6 +1889,14 @@
                       }
                     ],
                     "description": "Account whose state or code is accessed."
+                  },
+                  "value": {
+                    "description": "Word written by SSTORE or TSTORE if available. Check reverted. A word alone is not proof of a call.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -1113,13 +2046,15 @@
                 "type": "object"
               },
               "maxItems": 4096,
-              "minItems": 1,
               "type": "array"
             },
             "gas_used": {
               "description": "Total gas used by this transaction in decimal gas units.",
               "pattern": "^(0|[1-9][0-9]*)$",
               "type": "string"
+            },
+            "receipt_only": {
+              "type": "boolean"
             },
             "return_data": {
               "allOf": [
@@ -1132,7 +2067,16 @@
               ],
               "description": "Raw top-level return or revert bytes from the trace. Empty bytes are 0x."
             },
+            "source_state": {
+              "type": "string"
+            },
+            "stale": {
+              "type": "boolean"
+            },
             "success": {
+              "type": "boolean"
+            },
+            "trace_available": {
               "type": "boolean"
             },
             "tx_hash": {
@@ -1309,6 +2253,51 @@
               "title": "EvmBlockNumber",
               "type": "integer"
             },
+            "gap_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "gaps": {
+              "items": {
+                "properties": {
+                  "attempts": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "block_number": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "category": {
+                    "enum": [
+                      "temporary",
+                      "limit",
+                      "evidence"
+                    ],
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  },
+                  "receipts": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "block_number",
+                  "error",
+                  "attempts",
+                  "category",
+                  "receipts"
+                ],
+                "type": "object"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
             "indexed_through": {
               "description": "Last block in the contiguous indexed range, or null before the first block.",
               "maximum": 9007199254740991,
@@ -1317,6 +2306,27 @@
                 "integer",
                 "null"
               ]
+            },
+            "receipt_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "revision": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "scanned_through": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "source_state": {
+              "type": "string"
+            },
+            "stale": {
+              "type": "boolean"
             },
             "tip": {
               "allOf": [
@@ -1358,6 +2368,28 @@
         }
       ]
     },
+    "GET_contractMetrics": {
+      "method": "GET",
+      "path": "/contracts/metrics",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
     "GET_contractObservations": {
       "method": "GET",
       "path": "/contracts/observations/{address}",
@@ -1371,6 +2403,11 @@
             "minimum": 1,
             "title": "EvmChainId",
             "type": "integer"
+          },
+          "cursor": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
           },
           "direction": {
             "default": "out",
@@ -1505,6 +2542,51 @@
                   "title": "EvmBlockNumber",
                   "type": "integer"
                 },
+                "gap_count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "gaps": {
+                  "items": {
+                    "properties": {
+                      "attempts": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "block_number": {
+                        "description": "Block height on the configured network.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "EvmBlockNumber",
+                        "type": "integer"
+                      },
+                      "category": {
+                        "enum": [
+                          "temporary",
+                          "limit",
+                          "evidence"
+                        ],
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      },
+                      "receipts": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "block_number",
+                      "error",
+                      "attempts",
+                      "category",
+                      "receipts"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 64,
+                  "type": "array"
+                },
                 "indexed_through": {
                   "description": "Last block in the contiguous indexed range, or null before the first block.",
                   "maximum": 9007199254740991,
@@ -1513,6 +2595,27 @@
                     "integer",
                     "null"
                   ]
+                },
+                "receipt_count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "revision": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "scanned_through": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "source_state": {
+                  "type": "string"
+                },
+                "stale": {
+                  "type": "boolean"
                 },
                 "tip": {
                   "allOf": [
@@ -1664,6 +2767,14 @@
                           }
                         ],
                         "description": "Account whose state or code is accessed."
+                      },
+                      "value": {
+                        "description": "Word written by SSTORE or TSTORE if available. Check reverted. A word alone is not proof of a call.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -1823,6 +2934,12 @@
               ],
               "type": "string"
             },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "to_block": {
               "description": "Block height on the configured network.",
               "maximum": 9007199254740991,
@@ -1855,6 +2972,50 @@
             "items"
           ],
           "title": "EvmObservations",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractReady": {
+      "method": "GET",
+      "path": "/contracts/ready",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "capabilities": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "ready": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ready",
+            "chain_id",
+            "capabilities"
+          ],
+          "title": "EvmReady",
           "type": "object"
         }
       },
@@ -1918,6 +3079,9 @@
               "description": "Per-role indexing progress for the selected address.",
               "items": {
                 "properties": {
+                  "disabled": {
+                    "type": "boolean"
+                  },
                   "failed": {
                     "type": "boolean"
                   },
@@ -1941,6 +3105,12 @@
                     "maxLength": 64,
                     "minLength": 1,
                     "pattern": "^[A-Za-z0-9_.-]+$",
+                    "type": "string"
+                  },
+                  "start_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
                     "type": "string"
                   }
                 },
@@ -3397,6 +4567,14 @@
               "title": "EvmBlockNumber",
               "type": "integer"
             },
+            "catalogue_status": {
+              "enum": [
+                "registered",
+                "empty_code",
+                "failed"
+              ],
+              "type": "string"
+            },
             "contract_address": {
               "description": "An EVM address or null when no address is set.",
               "pattern": "^0x[a-fA-F0-9]{40}$",
@@ -3459,12 +4637,24 @@
               },
               "type": "array"
             },
+            "observation_status": {
+              "enum": [
+                "registered",
+                "conflict",
+                "failed"
+              ],
+              "type": "string"
+            },
             "status": {
               "description": "A mined result has passed the configured confirmation depth.",
               "enum": [
                 "pending",
+                "included",
                 "mined",
-                "reverted"
+                "reverted",
+                "replaced",
+                "unknown",
+                "orphaned"
               ],
               "type": "string"
             },
@@ -3473,6 +4663,12 @@
               "pattern": "^0x[a-fA-F0-9]{64}$",
               "title": "EvmHash",
               "type": "string"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           "required": [
@@ -3924,6 +5120,9 @@
               "description": "Per-role indexing progress for the selected address.",
               "items": {
                 "properties": {
+                  "disabled": {
+                    "type": "boolean"
+                  },
                   "failed": {
                     "type": "boolean"
                   },
@@ -3947,6 +5146,12 @@
                     "maxLength": 64,
                     "minLength": 1,
                     "pattern": "^[A-Za-z0-9_.-]+$",
+                    "type": "string"
+                  },
+                  "start_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
                     "type": "string"
                   }
                 },
@@ -4020,6 +5225,10 @@
             "maximum": 128,
             "minimum": 1,
             "type": "integer"
+          },
+          "retry_heavy": {
+            "description": "Allow a manual attempt to repair resource-limited traces.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4086,6 +5295,51 @@
               "title": "EvmBlockNumber",
               "type": "integer"
             },
+            "gap_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "gaps": {
+              "items": {
+                "properties": {
+                  "attempts": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "block_number": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "category": {
+                    "enum": [
+                      "temporary",
+                      "limit",
+                      "evidence"
+                    ],
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  },
+                  "receipts": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "block_number",
+                  "error",
+                  "attempts",
+                  "category",
+                  "receipts"
+                ],
+                "type": "object"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
             "indexed_through": {
               "description": "Last block in the contiguous indexed range, or null before the first block.",
               "maximum": 9007199254740991,
@@ -4094,6 +5348,27 @@
                 "integer",
                 "null"
               ]
+            },
+            "receipt_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "revision": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "scanned_through": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "source_state": {
+              "type": "string"
+            },
+            "stale": {
+              "type": "boolean"
             },
             "tip": {
               "allOf": [
@@ -4204,6 +5479,12 @@
                 "items": {},
                 "title": "EvmArguments",
                 "type": "array"
+              },
+              "artifact_hash": {
+                "description": "A 32-byte identifier encoded as hexadecimal.",
+                "pattern": "^0x[a-fA-F0-9]{64}$",
+                "title": "EvmHash",
+                "type": "string"
               },
               "bytecode": {
                 "allOf": [
@@ -4319,6 +5600,12 @@
                 "title": "EvmAddress",
                 "type": "string"
               },
+              "idempotency_key": {
+                "description": "Client-assigned identity for a single operation. Persist before calling prepare and reuse only with the same intent.",
+                "pattern": "^[a-zA-Z0-9._:-]{8,128}$",
+                "title": "EvmIdempotencyKey",
+                "type": "string"
+              },
               "kind": {
                 "enum": [
                   "deploy"
@@ -4330,6 +5617,17 @@
                 "maxLength": 128,
                 "minLength": 1,
                 "type": "string"
+              },
+              "replace_id": {
+                "allOf": [
+                  {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  }
+                ],
+                "description": "Prepare a separately approved fee replacement of an existing pending transaction."
               },
               "value": {
                 "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
@@ -4464,6 +5762,12 @@
                 "title": "EvmAddress",
                 "type": "string"
               },
+              "idempotency_key": {
+                "description": "Client-assigned identity for a single operation. Persist before calling prepare and reuse only with the same intent.",
+                "pattern": "^[a-zA-Z0-9._:-]{8,128}$",
+                "title": "EvmIdempotencyKey",
+                "type": "string"
+              },
               "kind": {
                 "enum": [
                   "write"
@@ -4475,6 +5779,17 @@
                 "maxLength": 2048,
                 "minLength": 1,
                 "type": "string"
+              },
+              "replace_id": {
+                "allOf": [
+                  {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  }
+                ],
+                "description": "Prepare a separately approved fee replacement of an existing pending transaction."
               },
               "to": {
                 "description": "EVM account or contract address. Use lowercase or a valid checksum.",
@@ -4709,169 +6024,218 @@
         "type": "object"
       },
       "request_schema": {
-        "additionalProperties": false,
-        "description": "Execute a call at a specific block. For a typed call without an ABI, the contract must be in this service's catalogue. Supply a caller and value when simulation depends on msg.sender or msg.value. For a raw call, set data and omit method, abi and args. The raw path accepts empty calldata (0x) and does not look up an ABI.\n",
-        "example": {
-          "block": "latest",
-          "chain_id": 31337,
-          "method": "text()",
-          "to": "0x0000000000000000000000000000000000000011"
-        },
+        "description": "Explore a call or simulate a specific prepared transaction, including creation.",
         "oneOf": [
           {
-            "not": {
-              "required": [
-                "data"
-              ]
+            "additionalProperties": false,
+            "description": "Execute a call at a specific block. For a typed call without an ABI, the contract must be in this service's catalogue. Supply a caller and value when simulation depends on msg.sender or msg.value. For a raw call, set data and omit method, abi and args. The raw path accepts empty calldata (0x) and does not look up an ABI.\n",
+            "example": {
+              "block": "latest",
+              "chain_id": 31337,
+              "method": "text()",
+              "to": "0x0000000000000000000000000000000000000011"
             },
-            "required": [
-              "method"
-            ]
-          },
-          {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "method"
-                  ]
-                },
-                {
-                  "required": [
-                    "args"
-                  ]
-                },
-                {
-                  "required": [
-                    "abi"
-                  ]
-                }
-              ]
-            },
-            "required": [
-              "data"
-            ]
-          }
-        ],
-        "properties": {
-          "abi": {
-            "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
-            "example": [
-              {
-                "inputs": [],
-                "name": "source",
-                "outputs": [
-                  {
-                    "name": "",
-                    "type": "address"
-                  }
-                ],
-                "stateMutability": "view",
-                "type": "function"
-              }
-            ],
-            "items": {
-              "additionalProperties": true,
-              "properties": {
-                "type": {
-                  "enum": [
-                    "function",
-                    "event",
-                    "constructor",
-                    "fallback",
-                    "receive",
-                    "error"
-                  ],
-                  "type": "string"
-                }
-              },
-              "required": [
-                "type"
-              ],
-              "type": "object"
-            },
-            "maxItems": 2048,
-            "title": "EvmAbi",
-            "type": "array"
-          },
-          "args": {
-            "default": [],
-            "description": "Positional arguments in ABI order. For overloaded functions, supply the full signature in the method field. Pass large integers as decimal strings, bytes as 0x-prefixed hex and tuples as arrays or objects with named fields.\n",
-            "items": {},
-            "title": "EvmArguments",
-            "type": "array"
-          },
-          "block": {
             "oneOf": [
               {
-                "description": "Block height on the configured network.",
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "title": "EvmBlockNumber",
-                "type": "integer"
+                "not": {
+                  "required": [
+                    "data"
+                  ]
+                },
+                "required": [
+                  "method"
+                ]
               },
               {
-                "enum": [
-                  "latest",
-                  "safe",
-                  "finalized"
-                ],
-                "type": "string"
-              }
-            ]
-          },
-          "chain_id": {
-            "description": "Numeric chain ID. Requests must match the configured network.",
-            "example": 31337,
-            "maximum": 9007199254740991,
-            "minimum": 1,
-            "title": "EvmChainId",
-            "type": "integer"
-          },
-          "data": {
-            "allOf": [
-              {
-                "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
-                "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
-                "title": "EvmBytes",
-                "type": "string"
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "method"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "args"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "abi"
+                      ]
+                    }
+                  ]
+                },
+                "required": [
+                  "data"
+                ]
               }
             ],
-            "maxLength": 262146
+            "properties": {
+              "abi": {
+                "description": "Solidity JSON ABI. Supply objects from the compiler, including the constructor if it takes arguments. Tuple components may themselves contain nested tuples. A function signature alone cannot describe return types or mutability.\n",
+                "example": [
+                  {
+                    "inputs": [],
+                    "name": "source",
+                    "outputs": [
+                      {
+                        "name": "",
+                        "type": "address"
+                      }
+                    ],
+                    "stateMutability": "view",
+                    "type": "function"
+                  }
+                ],
+                "items": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "function",
+                        "event",
+                        "constructor",
+                        "fallback",
+                        "receive",
+                        "error"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2048,
+                "title": "EvmAbi",
+                "type": "array"
+              },
+              "args": {
+                "default": [],
+                "description": "Positional arguments in ABI order. For overloaded functions, supply the full signature in the method field. Pass large integers as decimal strings, bytes as 0x-prefixed hex and tuples as arrays or objects with named fields.\n",
+                "items": {},
+                "title": "EvmArguments",
+                "type": "array"
+              },
+              "block": {
+                "oneOf": [
+                  {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  {
+                    "enum": [
+                      "latest",
+                      "safe",
+                      "finalized"
+                    ],
+                    "type": "string"
+                  }
+                ]
+              },
+              "chain_id": {
+                "description": "Numeric chain ID. Requests must match the configured network.",
+                "example": 31337,
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "title": "EvmChainId",
+                "type": "integer"
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                    "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                    "title": "EvmBytes",
+                    "type": "string"
+                  }
+                ],
+                "maxLength": 262146
+              },
+              "from": {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              },
+              "method": {
+                "description": "Method name or full ABI signature.",
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              "to": {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              },
+              "value": {
+                "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                "example": "0",
+                "maxLength": 78,
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "title": "EvmAmount",
+                "type": "string"
+              }
+            },
+            "required": [
+              "chain_id",
+              "to"
+            ],
+            "title": "EvmCallRequest",
+            "type": "object"
           },
-          "from": {
-            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
-            "pattern": "^0x[a-fA-F0-9]{40}$",
-            "title": "EvmAddress",
-            "type": "string"
-          },
-          "method": {
-            "description": "Method name or full ABI signature.",
-            "maxLength": 2048,
-            "minLength": 1,
-            "type": "string"
-          },
-          "to": {
-            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
-            "pattern": "^0x[a-fA-F0-9]{40}$",
-            "title": "EvmAddress",
-            "type": "string"
-          },
-          "value": {
-            "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
-            "example": "0",
-            "maxLength": 78,
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "title": "EvmAmount",
-            "type": "string"
+          {
+            "additionalProperties": false,
+            "properties": {
+              "block": {
+                "oneOf": [
+                  {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  {
+                    "enum": [
+                      "latest",
+                      "safe",
+                      "finalized"
+                    ],
+                    "type": "string"
+                  }
+                ]
+              },
+              "chain_id": {
+                "description": "Numeric chain ID. Requests must match the configured network.",
+                "example": 31337,
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "title": "EvmChainId",
+                "type": "integer"
+              },
+              "intent_id": {
+                "description": "A 32-byte identifier encoded as hexadecimal.",
+                "pattern": "^0x[a-fA-F0-9]{64}$",
+                "title": "EvmHash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "chain_id",
+              "intent_id"
+            ],
+            "type": "object"
           }
-        },
-        "required": [
-          "chain_id",
-          "to"
         ],
-        "title": "EvmCallRequest",
-        "type": "object"
+        "title": "EvmSimulateRequest"
       },
       "response_schemas": {
         "200": {
@@ -4939,6 +6303,14 @@
                       }
                     ],
                     "description": "Account whose state or code is accessed."
+                  },
+                  "value": {
+                    "description": "Word written by SSTORE or TSTORE if available. Check reverted. A word alone is not proof of a call.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -4955,6 +6327,10 @@
               },
               "maxItems": 16384,
               "type": "array"
+            },
+            "assumptions": {
+              "additionalProperties": true,
+              "type": "object"
             },
             "block_hash": {
               "description": "A 32-byte identifier encoded as hexadecimal.",
@@ -5085,6 +6461,29 @@
               "pattern": "^(0|[1-9][0-9]*)$",
               "type": "string"
             },
+            "intent_id": {
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mode": {
+              "enum": [
+                "prepared",
+                "exploratory"
+              ],
+              "type": "string"
+            },
+            "predicted_address": {
+              "description": "An EVM address or null when no address is set.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmOptionalAddress",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "result": {
               "description": "ABI-decoded results. Empty on revert or for raw calldata.",
               "items": {},
@@ -5112,10 +6511,13 @@
               "type": "boolean"
             },
             "to": {
-              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+              "description": "An EVM address or null when no address is set.",
               "pattern": "^0x[a-fA-F0-9]{40}$",
-              "title": "EvmAddress",
-              "type": "string"
+              "title": "EvmOptionalAddress",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -5133,6 +6535,555 @@
             "accesses"
           ],
           "title": "EvmSimulation",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractStatus": {
+      "method": "POST",
+      "path": "/contracts/status",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "required": [
+              "idempotency_key"
+            ]
+          }
+        ],
+        "properties": {
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "id": {
+            "description": "A 32-byte identifier encoded as hexadecimal.",
+            "pattern": "^0x[a-fA-F0-9]{64}$",
+            "title": "EvmHash",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Client-assigned identity for a single operation. Persist before calling prepare and reuse only with the same intent.",
+            "pattern": "^[a-zA-Z0-9._:-]{8,128}$",
+            "title": "EvmIdempotencyKey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "title": "EvmStatusRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "properties": {
+            "attempts": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "confirmation": {
+              "properties": {
+                "block_hash": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "block_number": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "catalogue_status": {
+                  "enum": [
+                    "registered",
+                    "empty_code",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                "contract_address": {
+                  "description": "An EVM address or null when no address is set.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmOptionalAddress",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "gas_used": {
+                  "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                  "example": "0",
+                  "maxLength": 78,
+                  "pattern": "^(0|[1-9][0-9]*)$",
+                  "title": "EvmAmount",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "logs": {
+                  "items": {
+                    "properties": {
+                      "address": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "data": {
+                        "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                        "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                        "title": "EvmBytes",
+                        "type": "string"
+                      },
+                      "index": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "topics": {
+                        "items": {
+                          "description": "A 32-byte identifier encoded as hexadecimal.",
+                          "pattern": "^0x[a-fA-F0-9]{64}$",
+                          "title": "EvmHash",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "topics",
+                      "data",
+                      "index"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "observation_status": {
+                  "enum": [
+                    "registered",
+                    "conflict",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "description": "A mined result has passed the configured confirmation depth.",
+                  "enum": [
+                    "pending",
+                    "included",
+                    "mined",
+                    "reverted",
+                    "replaced",
+                    "unknown",
+                    "orphaned"
+                  ],
+                  "type": "string"
+                },
+                "tx_hash": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "warnings": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "tx_hash",
+                "status"
+              ],
+              "title": "EvmConfirmResponse",
+              "type": "object"
+            },
+            "id": {
+              "description": "A 32-byte identifier encoded as hexadecimal.",
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "title": "EvmHash",
+              "type": "string"
+            },
+            "proposal": {
+              "properties": {
+                "expires_at": {
+                  "description": "Expiry timestamp in Unix seconds.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "max_cost": {
+                  "description": "Transaction value plus gas limit times maximum fee per gas, in wei.",
+                  "pattern": "^(0|[1-9][0-9]*)$",
+                  "type": "string"
+                },
+                "transaction": {
+                  "description": "Unsigned EIP-1559 transaction. Verify the network, signer, target, bytes, value, nonce and fee limits locally. For creation, to is null. A wallet should omit the recipient when signing a creation transaction.\n",
+                  "properties": {
+                    "chain_id": {
+                      "description": "Numeric chain ID. Requests must match the configured network.",
+                      "example": 31337,
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "title": "EvmChainId",
+                      "type": "integer"
+                    },
+                    "data": {
+                      "description": "Hexadecimal bytes with a 0x prefix. The empty byte string is 0x.",
+                      "pattern": "^0x(?:[a-fA-F0-9]{2})*$",
+                      "title": "EvmBytes",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                      "pattern": "^0x[a-fA-F0-9]{40}$",
+                      "title": "EvmAddress",
+                      "type": "string"
+                    },
+                    "gas_limit": {
+                      "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                      "example": "0",
+                      "maxLength": 78,
+                      "pattern": "^(0|[1-9][0-9]*)$",
+                      "title": "EvmAmount",
+                      "type": "string"
+                    },
+                    "max_fee_per_gas": {
+                      "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                      "example": "0",
+                      "maxLength": 78,
+                      "pattern": "^(0|[1-9][0-9]*)$",
+                      "title": "EvmAmount",
+                      "type": "string"
+                    },
+                    "max_priority_fee_per_gas": {
+                      "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                      "example": "0",
+                      "maxLength": 78,
+                      "pattern": "^(0|[1-9][0-9]*)$",
+                      "title": "EvmAmount",
+                      "type": "string"
+                    },
+                    "nonce": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "to": {
+                      "description": "An EVM address or null when no address is set.",
+                      "pattern": "^0x[a-fA-F0-9]{40}$",
+                      "title": "EvmOptionalAddress",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "enum": [
+                        2
+                      ],
+                      "type": "integer"
+                    },
+                    "value": {
+                      "description": "An unsigned uint256 decimal string. Monetary values are in wei.",
+                      "example": "0",
+                      "maxLength": 78,
+                      "pattern": "^(0|[1-9][0-9]*)$",
+                      "title": "EvmAmount",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "chain_id",
+                    "from",
+                    "to",
+                    "data",
+                    "value",
+                    "nonce",
+                    "gas_limit",
+                    "max_fee_per_gas",
+                    "max_priority_fee_per_gas"
+                  ],
+                  "title": "EvmTransaction",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "expires_at",
+                "transaction",
+                "max_cost"
+              ],
+              "title": "EvmPrepareResponse",
+              "type": "object"
+            },
+            "status": {
+              "enum": [
+                "prepared",
+                "expired",
+                "unknown",
+                "pending",
+                "included",
+                "mined",
+                "reverted",
+                "replaced",
+                "orphaned"
+              ],
+              "type": "string"
+            },
+            "tx_hash": {
+              "pattern": "^0x[a-fA-F0-9]{64}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "chain_id",
+            "id",
+            "status",
+            "proposal",
+            "attempts"
+          ],
+          "title": "EvmStatus",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "POST_contractUpdateWatch": {
+      "method": "POST",
+      "path": "/contracts/watch",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "action": {
+                "enum": [
+                  "reanchor"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from_block"
+            ]
+          },
+          {
+            "not": {
+              "required": [
+                "from_block"
+              ]
+            },
+            "properties": {
+              "action": {
+                "enum": [
+                  "disable"
+                ],
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "disable",
+              "reanchor"
+            ],
+            "type": "string"
+          },
+          "address": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "expected_hash": {
+            "description": "A 32-byte identifier encoded as hexadecimal.",
+            "pattern": "^0x[a-fA-F0-9]{64}$",
+            "title": "EvmHash",
+            "type": "string"
+          },
+          "from_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "role": {
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain_id",
+          "address",
+          "role",
+          "action",
+          "expected_hash"
+        ],
+        "title": "EvmWatchChange",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "description": "Last synchronization target and current status of the dependency watcher.",
+          "properties": {
+            "address": {
+              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+              "pattern": "^0x[a-fA-F0-9]{40}$",
+              "title": "EvmAddress",
+              "type": "string"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "failed": {
+              "description": "Number of dynamic roles with a watch failure.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "roles": {
+              "description": "Per-role indexing progress for the selected address.",
+              "items": {
+                "properties": {
+                  "disabled": {
+                    "type": "boolean"
+                  },
+                  "failed": {
+                    "type": "boolean"
+                  },
+                  "from_block": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "indexed_through": {
+                    "description": "Last block indexed for this role, or null before the first block.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "role": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_.-]+$",
+                    "type": "string"
+                  },
+                  "start_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "role",
+                  "from_block",
+                  "indexed_through",
+                  "failed"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "tip": {
+              "description": "Highest target block passed to the watcher. Individual roles can lag behind.",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "tracked": {
+              "description": "Number of dynamic roles tracked.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "chain_id",
+            "tip",
+            "tracked",
+            "failed"
+          ],
+          "title": "EvmWatch",
           "type": "object"
         }
       },
@@ -5935,5 +7886,5 @@
       ]
     }
   },
-  "spec_commit": "231c8e4e84c306bce2a5f76b5b6cb279dedbc5b6"
+  "spec_commit": "193872e820e8f9b6f1603f3b16e6bc310c8dfa5b"
 }

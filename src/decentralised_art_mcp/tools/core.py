@@ -4,8 +4,10 @@ from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 from ..config import DEFAULT_PREFERRED_TRANSFORMATION_PAIRS, MAX_TIMEOUT_SECONDS, MIN_TIMEOUT_SECONDS
 from ..context import context_from_params
+from ..contract_approval import pt_signer
 from ..errors import ValidationError
-from ..artifacts import resolve_artifact_path
+from ..artifacts import artifact_root, resolve_artifact_path
+from ..contracts import configured
 from ..accounts import create_local_account
 from ..documentation import DOCUMENTS, read_documentation
 from ..lifecycle import confirm_existing, publish_recorded
@@ -258,7 +260,7 @@ def register(registry) -> None:
     )
     def _create_connector(params: Dict[str, Any]) -> Dict[str, Any]:
         with context_from_params(params) as ctx:
-            return ctx.client().post_connector(dict(params["payload"]), ctx.account())
+            return ctx.client().post_connector(dict(params["payload"]), pt_signer(ctx.account()))
 
     @registry.tool(
         namespace="core",
@@ -268,7 +270,7 @@ def register(registry) -> None:
     )
     def _create_transformation(params: Dict[str, Any]) -> Dict[str, Any]:
         with context_from_params(params) as ctx:
-            return ctx.client().post_transformation(dict(params["payload"]), ctx.account())
+            return ctx.client().post_transformation(dict(params["payload"]), pt_signer(ctx.account()))
 
     @registry.tool(
         namespace="core",
@@ -278,7 +280,7 @@ def register(registry) -> None:
     )
     def _create_condition(params: Dict[str, Any]) -> Dict[str, Any]:
         with context_from_params(params) as ctx:
-            return ctx.client().post_condition(dict(params["payload"]), ctx.account())
+            return ctx.client().post_condition(dict(params["payload"]), pt_signer(ctx.account()))
 
     @registry.tool(
         namespace="core", name="simulate_connector",
@@ -300,7 +302,7 @@ def register(registry) -> None:
         input_schema=object_schema(publication_schema, required=["kind", "name"]))
     def _prepare_publication(params):
         with context_from_params(params) as ctx:
-            return ctx.client().publish_prepare(ctx.account(), params["kind"], params["name"])
+            return ctx.client().publish_prepare(pt_signer(ctx.account()), params["kind"], params["name"])
 
     @registry.tool(namespace="core", name="publish_entity",
         description="Explicitly spend owner gas to publish a draft (dependencies must already be published). Publish serially per owner and resolve pending receipts first. Signs locally, relays once, and confirms. Requires fee limits and a persistent record path within the artifact root. Reusing the same record confirms without rebroadcasting.",
@@ -311,8 +313,11 @@ def register(registry) -> None:
             required=["kind", "name", "record_path", "max_fee_per_gas", "max_total_fee"]))
     def _publish(params):
         with context_from_params(params) as ctx:
-            return publish_recorded(ctx.client(), ctx.account(), params["kind"], params["name"],
-                resolve_artifact_path(params["record_path"]), chain_id=params.get("chain_id", 11155111),
+            record = resolve_artifact_path(params["record_path"])
+            if configured() and record.relative_to(artifact_root()).parts[0].lower() == "contracts":
+                raise ValidationError("Choose a PT record path outside the EVM contracts directory.")
+            return publish_recorded(ctx.client(), pt_signer(ctx.account()), params["kind"], params["name"],
+                record, chain_id=params.get("chain_id", 11155111),
                 max_fee_per_gas=params["max_fee_per_gas"], max_total_fee=params["max_total_fee"],
                 max_confirm_attempts=params.get("max_confirm_attempts", 20))
 
@@ -322,7 +327,7 @@ def register(registry) -> None:
             required=["kind", "name", "content_hash", "tx_hash"]))
     def _confirm_publication(params):
         with context_from_params(params) as ctx:
-            return confirm_existing(ctx.client(), ctx.account(), params["kind"], params["name"], params["content_hash"], params["tx_hash"])
+            return confirm_existing(ctx.client(), pt_signer(ctx.account()), params["kind"], params["name"], params["content_hash"], params["tx_hash"])
 
     @registry.tool(
         namespace="core",
@@ -379,7 +384,7 @@ def register(registry) -> None:
     def _ensure_preflight(params: Dict[str, Any]) -> Dict[str, Any]:
         pairs = _transformation_pairs(params.get("preferred_transformation_pairs"), field_name="preferred_transformation_pairs", default=DEFAULT_PREFERRED_TRANSFORMATION_PAIRS)
         with context_from_params(params) as ctx:
-            acct = ctx.account()
+            acct = pt_signer(ctx.account())
             pair = ctx.client().ensure_preflight(
                 acct,
                 required_connectors=list(params["required_connectors"]),

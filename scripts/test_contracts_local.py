@@ -6,6 +6,7 @@ Never uses a configured wallet or sends to any non-loopback host.
 """
 import json
 import os
+import secrets
 import tempfile
 import time
 from pathlib import Path
@@ -38,6 +39,7 @@ contract Reader {
         emit Changed(address(next));
     }
     function read() external view returns (string memory) { return source.title(); }
+    function preview() external pure returns (bytes memory) { return new bytes(8600); }
     string public last;
     function perform(Source guest) external returns (string memory) {
         last = guest.title();
@@ -69,7 +71,10 @@ def main():
     with tempfile.TemporaryDirectory() as root:
         set_runtime_overrides(account_loader=lambda _: owner)
         try:
-            with patch("decentralised_art_mcp.artifacts.DEFAULT_ARTIFACT_ROOT", root):
+            with patch("decentralised_art_mcp.artifacts.DEFAULT_ARTIFACT_ROOT", root), patch.dict(
+                os.environ, DCN_EVM_TEST_ONLY="hardhat-31337", PRIVATE_KEY="", API_BASE=SERVICE.rsplit("/", 1)[0],
+                DCN_EVM_SENDER="", DCN_EVM_APPROVER="", DCN_EVM_PROJECT="fixture"
+            ):
                 exercise(owner)
         finally:
             clear_runtime_overrides()
@@ -88,6 +93,9 @@ def exercise(owner):
         return response["data"]
 
     assert invoke("health")["chain_id"] == CHAIN
+    ready = invoke("ready")
+    assert ready["chain_id"] == CHAIN and isinstance(ready["capabilities"], dict)
+    assert isinstance(invoke("metrics"), dict)
 
     def compile_artifact(name):
         out = invoke("compile", sources={"Fixture.sol": SOURCE}, entry="Fixture.sol", contract=name)
@@ -95,7 +103,15 @@ def exercise(owner):
         return out["artifact_id"]
 
     def submit(**intent):
-        p = invoke("prepare", chain_id=CHAIN, **{"from": owner.address}, **intent)
+        key = secrets.token_hex(16)
+        payload = {"chain_id": CHAIN, "from": owner.address, "idempotency_key": key, **intent}
+        p = invoke("prepare", **payload)
+        assert invoke("prepare", **payload)["proposal_id"] == p["proposal_id"]
+        snapshot = invoke("status", chain_id=CHAIN, idempotency_key=key, inline=True)
+        assert snapshot["id"] == p["id"] and snapshot["status"] == "prepared"
+        prepared = invoke("simulate", chain_id=CHAIN, intent_id=p["id"], inline=True)
+        assert prepared["mode"] == "prepared" and prepared["success"] and prepared["intent_id"] == p["id"]
+        assert prepared["data"] == snapshot["proposal"]["transaction"]["data"]
         submit_args = {"proposal_id": p["proposal_id"], "chain_id": CHAIN, "approve": True,
                        "max_fee_per_gas": "1000000000000", "max_total_cost": "1000000000000000000"}
         sent = invoke("send", **submit_args)
@@ -104,7 +120,7 @@ def exercise(owner):
         for _ in range(20):
             result = invoke("confirm", proposal_id=p["proposal_id"])
             assert result["tx_hash"] == sent["tx_hash"]
-            if result["status"] != "pending":
+            if result["status"] not in ("pending", "included"):
                 assert result["status"] == "mined"
                 return result
             time.sleep(0.25)
@@ -130,7 +146,19 @@ def exercise(owner):
     def edges(address, **kwargs):
         return invoke("dependencies", chain_id=CHAIN, address=address, **kwargs)["edges"]
 
+    large = invoke("call", chain_id=CHAIN, to=a, method="preview()")
+    chunks, offset = [], 0
+    while offset is not None:
+        page = invoke("result", result_id=large["result_id"], offset=offset, limit=4000)
+        chunks.append(page["text"])
+        offset = page["next_offset"]
+    assert len(chunks) > 1 and json.loads("".join(chunks))["result"] == ["0x" + "00" * 8600]
+
     assert read() == ["B"]
+    for _ in range(20):
+        if edges(a):
+            break
+        time.sleep(0.25)
     assert edges(a)[0]["to"].lower() == b.lower()
     assert edges(b, direction="in")[0]["from"].lower() == a.lower()
     submit(kind="write", to=a, method="select(address)", artifact_id=reader, args=[c])
@@ -138,7 +166,7 @@ def exercise(owner):
     raw = invoke("call", chain_id=CHAIN, to=a, data="0x" + keccak(text="source()")[:4].hex(), block="latest")
     assert raw["return_data"].lower().endswith(c.lower()[2:])
     for _ in range(15):
-        if edges(a)[0]["to"].lower() == c.lower():
+        if any(e["to"].lower() == c.lower() for e in edges(a)):
             break
         time.sleep(0.25)
     assert edges(a)[0]["to"].lower() == c.lower()
@@ -165,6 +193,9 @@ def exercise(owner):
         time.sleep(0.25)
     else:
         raise TimeoutError("Newly followed getter never caught up")
+    updated = invoke("update_watch", chain_id=CHAIN, address=a, role="second",
+                     action="disable", expected_hash=roles["second"]["start_hash"])
+    assert updated["address"].lower() == a.lower()
     # B is absent from the current configured roles. A still uses B via a
     # dynamic argument, without emitting events. Simulations must never enter history.
     inspect = invoke("discover", chain_id=CHAIN, address=a, artifact_id=reader, inline=True)
@@ -202,7 +233,11 @@ def exercise(owner):
     assert any(i["tx_hash"] == hit["tx_hash"] and i["frame"]["from"] == a.lower()
                for i in incoming["items"])
     assert invoke("observations", address=c, **scope)["total"] == 0
-    assert len(called) == 17
+    created = invoke("creations", chain_id=CHAIN, address=a, strict=True, inline=True)
+    assert any(item["address"].lower() == a.lower() for item in created["items"])
+    receipt = invoke("execution", chain_id=CHAIN, tx_hash=hit["tx_hash"], receipt_only=True, inline=True)
+    assert receipt["success"] and receipt["receipt_only"] and not receipt["frames"]
+    assert len(called) == 23
     print(json.dumps({"ok": True, "chain": CHAIN, "calls": sorted(called), "indexed": progress["transactions"],
                       "history": ["B", "C"], "deployments": 3, "writes": 2, "simulation": "C",
                       "observed_call": "A -> B"}))

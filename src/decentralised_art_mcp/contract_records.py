@@ -11,10 +11,29 @@ from .artifacts import resolve_artifact_path
 from .errors import ValidationError
 
 
+def project() -> str:
+    label = os.getenv("DCN_EVM_PROJECT", "").strip() or "local"
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", label):
+        raise ValidationError("Invalid host project name.")
+    return label
+
+
 def _path(kind: str, digest: str):
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValidationError(f"Expected a local {kind} ID.")
-    return resolve_artifact_path(f"contracts/{kind}/{digest}.json")
+    scope = project()
+    directory = "contracts" if scope == "local" else f"contracts/projects/{scope}"
+    return resolve_artifact_path(f"{directory}/{kind}/{digest}.json")
+
+
+def approval_path(digest: str):
+    return _path("approvals", digest).with_suffix(".sig")
+
+
+def install_approval(digest: str, signature: str):
+    path = approval_path(digest)
+    if not _create(path, signature.encode("ascii")):
+        raise ValidationError("Approval already exists. Revoke explicitly before replacing it.")
 
 
 def _bytes(value: dict) -> bytes:
@@ -32,6 +51,12 @@ def _create(path, data: bytes) -> bool:
             os.fsync(file.fileno())
         try:
             os.link(file.name, path)
+            if os.name == "posix":
+                directory = os.open(path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         except FileExistsError:
             return False
         return True

@@ -24,6 +24,8 @@ def wei(value: str, field: str) -> int:
 def _abi_value(param: dict, value):
     """JSON equivalents of solc bytes, integers, tuples and nested arrays."""
     kind = param["type"]
+    if kind.split("[", 1)[0] in {"uint", "int", "fixed", "ufixed", "byte"}:
+        raise ValidationError("Use canonical ABI types such as uint256, int256 and bytes1.")
     if kind.endswith("]"):
         if not isinstance(value, list):
             raise ValidationError("Expected an array argument.")
@@ -73,6 +75,9 @@ def intended_data(intent: dict) -> str:
             prefix = "0x" + keccak(text=abi_to_signature(matches[0]))[:4].hex()
         else:
             raise ValidationError("Expected deploy or write.")
+        if any(re.search(r"(?<![a-zA-Z0-9_])(?:uint|int|fixed|ufixed|byte)(?![a-zA-Z0-9_])",
+                         collapse_if_tuple(item)) for item in inputs):
+            raise ValidationError("Use canonical ABI argument types.")
         args = intent.get("args", [])
         if len(inputs) != len(args):
             raise ValidationError("Argument count does not match the ABI.")

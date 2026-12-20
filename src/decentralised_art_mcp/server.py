@@ -51,12 +51,12 @@ TOOL_OUTPUT_SCHEMA = {
 }
 
 
-def build_registries() -> Tuple[ToolRegistry, ResourceRegistry]:
+def build_registries(*, include_optional: bool = False) -> Tuple[ToolRegistry, ResourceRegistry]:
     tools = ToolRegistry()
     resources = ResourceRegistry()
 
     core.register(tools)
-    contracts.register(tools)
+    contracts.register(tools, include_optional=include_optional)
 
     for topic, (title, filename) in DOCUMENTS.items():
         name = f"core.{topic}" if topic in {"primer", "getting-started"} else f"core.docs.{topic}"

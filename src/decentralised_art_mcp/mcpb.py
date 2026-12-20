@@ -4,7 +4,7 @@ import argparse
 import json
 import shutil
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from . import __version__
 from .server import build_registries
@@ -21,7 +21,7 @@ def _repo_path(relative_path: str) -> Path:
 
 
 def build_manifest() -> dict:
-    tools, _ = build_registries()
+    tools, _ = build_registries(include_optional=True)
     return {
         "manifest_version": MANIFEST_VERSION,
         "name": BUNDLE_NAME,
@@ -48,6 +48,9 @@ def build_manifest() -> dict:
                     "API_BASE": "${user_config.api_base}",
                     "DCN_CONTRACTS_URL": "${user_config.contracts_url}",
                     "DCN_CONTRACTS_API_KEY": "${user_config.contracts_api_key}",
+                    "DCN_EVM_PROJECT": "${user_config.evm_project}",
+                    "DCN_EVM_SENDER": "${user_config.evm_sender}",
+                    "DCN_EVM_APPROVER": "${user_config.evm_approver}",
                     "PRIVATE_KEY": "${user_config.private_key}",
                     "DECENTRALISED_ART_TIMEOUT": "${user_config.timeout}",
                     "DECENTRALISED_ART_ARTIFACT_ROOT": "${user_config.artifact_root}",
@@ -79,9 +82,24 @@ def build_manifest() -> dict:
             "api_base": {
                 "type": "string",
                 "title": "decentralised.art API Base URL",
-                "description": "Base URL for the decentralised.art API.",
-                "default": "https://api.decentralised.art/chain",
-                "required": True,
+                "description": "PT endpoint. Leave blank for the local gateway in dual mode or the PT default in PT-only mode.",
+                "default": "",
+                "required": False,
+            },
+            "evm_project": {
+                "type": "string", "title": "EVM project",
+                "description": "Host project label for local artifacts. Use a separate artifact root per operator.",
+                "default": "local", "required": False,
+            },
+            "evm_sender": {
+                "type": "string", "title": "Dedicated EVM sender",
+                "description": "Public address reserved for EVM tools. Use another address for PT publication.",
+                "default": "", "required": False,
+            },
+            "evm_approver": {
+                "type": "string", "title": "Independent EVM approval address",
+                "description": "Public address of the external approval wallet. Required for MCP signing.",
+                "default": "", "required": False,
             },
             "private_key": {
                 "type": "string",
@@ -133,7 +151,7 @@ def _copytree(src: Path, dest: Path) -> None:
         src,
         dest,
         dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store", "*.egg-info"),
     )
 
 
@@ -141,7 +159,7 @@ def _write_bundle_tree(bundle_root: Path) -> None:
     bundle_root.mkdir(parents=True, exist_ok=True)
     shutil.copy2(_repo_path("pyproject.toml"), bundle_root / "pyproject.toml")
     shutil.copy2(_repo_path("README.md"), bundle_root / "README.md")
-    _copytree(_repo_path("src"), bundle_root / "src")
+    _copytree(_repo_path("src/decentralised_art_mcp"), bundle_root / "src/decentralised_art_mcp")
     (bundle_root / "manifest.json").write_text(
         json.dumps(build_manifest(), ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -162,7 +180,10 @@ def build_bundle(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     with ZipFile(bundle_path, "w", compression=ZIP_DEFLATED) as archive:
         for path in sorted(staging_dir.rglob("*")):
             if path.is_file():
-                archive.write(path, path.relative_to(staging_dir).as_posix())
+                member = ZipInfo(path.relative_to(staging_dir).as_posix())
+                member.create_system = 3
+                member.external_attr = 0o100644 << 16
+                archive.writestr(member, path.read_bytes(), compress_type=ZIP_DEFLATED)
 
     shutil.rmtree(staging_dir)
     return bundle_path

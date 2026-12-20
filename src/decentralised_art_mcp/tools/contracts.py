@@ -2,13 +2,18 @@
 from __future__ import annotations
 
 import json
+import secrets
+from copy import deepcopy
+
+from jsonschema import Draft202012Validator
 
 from eth_utils import keccak
 
 from .. import contract_records as records
 from ..api_contracts import input_schema, validate_request, validate_response
 from ..context import context_from_params
-from ..contract_intent import checked_transaction, wei
+from ..contract_intent import checked_transaction, intended_data, wei
+from ..contract_approval import authorize, check_sender
 from ..contracts import ContractError, ContractsClient, configured
 from ..errors import ValidationError
 from ..schemas import boolean_schema, integer_schema, object_schema, string_schema
@@ -32,6 +37,7 @@ def _with_artifact(params: dict) -> dict:
         payload["abi"] = artifact["abi"]
         if payload.get("kind") == "deploy":
             payload["bytecode"] = artifact["bytecode"]
+            payload["artifact_hash"] = artifact["artifact_hash"]
     return payload
 
 
@@ -44,6 +50,8 @@ def _compact(result: dict, inline: bool) -> dict:
         "chain_id", "address", "to", "tx_hash", "status", "id", "block_hash", "block_number",
         "contract_address", "direction", "total", "truncated", "name", "code_hash", "owner",
         "tip", "tracked", "failed", "kind", "from_block", "to_block", "coverage", "complete",
+        "next_cursor", "indexed_through", "revision", "scanned_through", "stale", "gap_count",
+        "mode", "intent_id", "trace_available", "receipt_only", "catalogue_status", "observation_status",
         "success", "tx_index", "simulated", "gas_used", "value", "block_timestamp",
     )}
     counts = {k: len(v) for k, v in result.items() if isinstance(v, list)}
@@ -52,25 +60,42 @@ def _compact(result: dict, inline: bool) -> dict:
 
 def _compile(client, params):
     inline = params.pop("inline", False)
+    retain = params.pop("retain_inputs", False)
     result = client.request("POST_contractCompile", params)
     digest, path = records.save("compiled", result)
     metadata = {k: result[k] for k in ("artifact_hash", "compiler", "warnings", "source_hashes")}
-    return {**(result if inline else metadata), "artifact_id": digest, "artifact_path": path,
+    if retain:
+        inputs_id, inputs_path = records.save("compiler-inputs", {
+            "request": params, "artifact_id": digest, "artifact_hash": result["artifact_hash"],
+            "compiler": result["compiler"],
+        })
+        metadata.update(inputs_id=inputs_id, inputs_path=inputs_path)
+    return {**(result if inline else {}), **metadata, "artifact_id": digest, "artifact_path": path,
             "abi_entries": len(result["abi"]), "bytecode_bytes": (len(result["bytecode"]) - 2) // 2}
 
 
 def _prepare(client, params):
     inline = params.pop("inline", False)
     intent = _with_artifact(params)
-    prepared = client.request("POST_contractPrepare", intent)
-    tx = checked_transaction(intent, prepared)
+    intent.setdefault("idempotency_key", secrets.token_hex(16))
+    validate_request("POST_contractPrepare", intent)
+    check_sender(intent["from"])
+    intended_data(intent)  # Reject ambiguous signatures before consuming a nonce.
+    request_id, _ = records.save("requests", {"base_url": client.base_url, "intent": intent})
+    try:
+        prepared = client.request("POST_contractPrepare", intent)
+        tx = checked_transaction(intent, prepared)
+    except (ContractError, ValidationError) as exc:
+        exc.details.update(idempotency_key=intent["idempotency_key"], request_id=request_id)
+        raise
     proposal_id, path = records.save("proposals", {
         "base_url": client.base_url, "intent": intent, "prepared": prepared,
     })
     summary = {**prepared, "transaction": dict(prepared["transaction"])}
     if not inline:
         summary["transaction"].pop("data")
-    return {**summary, "proposal_id": proposal_id, "proposal_path": path, "kind": intent["kind"],
+    return {**summary, "idempotency_key": intent["idempotency_key"], "request_id": request_id,
+            "proposal_id": proposal_id, "proposal_path": path, "kind": intent["kind"],
             "data_hash": "0x" + keccak(hexstr=tx["data"]).hex(), "data_bytes": (len(tx["data"]) - 2) // 2,
             "name_or_method": intent.get("name", intent.get("method"))}
 
@@ -95,6 +120,7 @@ def _send(client, params):
     if (tx["maxFeePerGas"] > wei(params["max_fee_per_gas"], "max_fee_per_gas")
             or tx["value"] + tx["gas"] * tx["maxFeePerGas"] > wei(params["max_total_cost"], "max_total_cost")):
         raise ValidationError("Proposed transaction exceeds approved fee or total cost.")
+    authorize(digest, record)
     account = context_from_params({"account_id": params.get("account_id")}).account()
     if intent["from"].lower() != account.address.lower():
         raise ValidationError("The chosen local account is not the prepared sender.")
@@ -165,6 +191,18 @@ def _check_observations(data, params, address):
             raise ContractError("An observation falls outside the requested address, kind or block range.")
 
 
+def _result(client, params):
+    """Serve the exact saved bytes as character pages, without replay or a caller path."""
+    value = records.load("results", params["result_id"])
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    offset = params.get("offset", 0)
+    if offset > len(text):
+        raise ValidationError("Result offset exceeds the length of the saved JSON.")
+    end = min(len(text), offset + params.get("limit", 4096))
+    return {"result_id": params["result_id"], "text": text[offset:end], "offset": offset,
+            "characters": len(text), "next_offset": end if end < len(text) else None}
+
+
 def _query(operation):
     def invoke(client, params):
         inline = params.pop("inline", False)
@@ -175,6 +213,18 @@ def _query(operation):
         data = client.request(operation, _with_artifact(params), address=path_address)
         if "chain_id" in params and data.get("chain_id", params["chain_id"]) != params["chain_id"]:
             raise ContractError("The response belongs to a different chain.")
+        if operation == "POST_contractStatus":
+            if (data["id"] != data["proposal"]["id"]
+                    or data["proposal"]["transaction"]["chain_id"] != params["chain_id"]
+                    or ("id" in params and data["id"].lower() != params["id"].lower())):
+                raise ContractError("Status does not match the proposal.")
+        if params.get("strict") and data.get("complete") is not True:
+            raise ContractError("Response lacks strict coverage.")
+        if operation == "GET_contractCreations":
+            if (data["coverage"]["chain_id"] != params["chain_id"]
+                    or any((item.get(key) or "").lower() != params[key].lower()
+                           for item in data["items"] for key in ("address", "creator", "selector") if key in params)):
+                raise ContractError("Creation data does not match the requested filters.")
         if operation == "GET_contractDeployments":
             if any(item["chain_id"] != params["chain_id"] for item in data["items"]):
                 raise ContractError("The catalogue returned a deployment on a different chain.")
@@ -187,39 +237,77 @@ def _query(operation):
             raise ContractError("The trace belongs to a different transaction.")
         if isinstance(params.get("block"), int) and params["block"] != data["block_number"]:
             raise ContractError("The response belongs to a different block.")
+        if operation == "GET_contractExecution" and data.get("receipt_only", False) != params.get("receipt_only", False):
+            raise ContractError("Unexpected execution evidence mode.")
         if operation == "POST_contractSimulate":
             root = data["frames"][0]
-            if (root["path"] or (root["to"] or "").lower() != params["to"].lower()
+            if "intent_id" in params and (data.get("mode") != "prepared"
+                    or (data.get("intent_id") or "").lower() != params["intent_id"].lower()):
+                raise ContractError("Simulation belongs to a different proposal.")
+            if (root["path"] or ("to" in params and (root["to"] or "").lower() != params["to"].lower())
                     or root["success"] != data["success"]
                     or ("from" in params and (root["from"] or "").lower() != params["from"].lower())
                     or ("data" in params and params["data"].lower() != data["data"].lower())):
                 raise ContractError("The simulation trace does not match the request or result.")
-        if address and data.get("address", "").lower() != address.lower():
+        if address and operation != "GET_contractCreations" and data.get("address", "").lower() != address.lower():
             raise ContractError("The response belongs to a different deployment.")
-        if "to" in params and data["to"].lower() != params["to"].lower():
+        if "to" in params and (data["to"] or "").lower() != params["to"].lower():
             raise ContractError("The response belongs to a different contract.")
         return _compact(data, inline)
     return invoke
 
 
-def register(registry) -> None:
-    if not configured():
+def _variants(form: dict, artifact: bool = False) -> list:
+    """Preserve each exact HTTP alternative and advertise the local artifact equivalent."""
+    items = [deepcopy(form)]
+    if not artifact:
+        return items
+    variant = deepcopy(form)
+    properties = variant["properties"]
+    for field in ("abi", "bytecode", "artifact_hash", "data"):
+        properties.pop(field, None)
+    properties["artifact_id"] = ARTIFACT
+    required = [k for k in variant.get("required", []) if k not in ("abi", "bytecode")]
+    if "method" in properties:
+        variant.pop("oneOf", None)
+        required.append("method")
+    variant["required"] = [*required, "artifact_id"]
+    return items + [variant]
+
+
+def register(registry, *, include_optional=False) -> None:
+    if not include_optional and not configured():
         return
 
-    def tool(name, description, handler, properties, required=()):
+    def tool(name, description, handler, properties, required=(), variants=()):
+        schema = object_schema({**properties, "timeout": TIMEOUT_SCHEMA},
+                               required=required, additional_properties=False)
+        if variants:
+            for variant in variants:
+                for key in ("timeout", "inline"):
+                    if key in schema["properties"]:
+                        variant["properties"][key] = schema["properties"][key]
+            schema["oneOf"] = variants
+        validator = Draft202012Validator(schema)
         @registry.tool(
             namespace="core", name=f"evm_{name}", description=description,
-            input_schema=object_schema({**properties, "timeout": TIMEOUT_SCHEMA},
-                                       required=required, additional_properties=False),
+            input_schema=schema,
         )
         def invoke(params):
+            if not validator.is_valid(params):
+                raise ValidationError(f"Invalid parameter combination for core.evm_{name}. Check the tool schema.")
             timeout = context_from_params(params).timeout
             with ContractsClient(timeout) as client:
                 return handler(client, {k: v for k, v in params.items() if k != "timeout"})
 
     for name, operation, description in (
+        ("ready", "GET_contractReady", "Check RPC readiness and enabled capabilities. A successful response may report ready=false."),
+        ("metrics", "GET_contractMetrics", "Read service metrics when authorized."),
+        ("status", "POST_contractStatus", "Recover the recorded proposal by chain_id and either id or idempotency_key. Does not relay."),
+        ("update_watch", "POST_contractUpdateWatch", "Disable or reanchor a role. Supply its previous start_hash as expected_hash."),
+        ("creations", "GET_contractCreations", "Search observed creations including external factories. Check coverage and rollback."),
         ("health", "GET_contractHealth", "Check the configured EVM chain and available Solidity compilers."),
-        ("deployments", "GET_contractDeployments", "Search registered EVM deployments by title or address."),
+        ("deployments", "GET_contractDeployments", "Search registered deployments by name or address, canonical method or ABI input types, provenance or indexed usage."),
         ("deployment", "GET_contractDeployment", "Fetch a deployment, its ABI, code hash and declared dependency rules."),
         ("dependencies", "GET_contractDependencies",
          "Traverse dependencies (out) or dependents (in). Use at_block for historical views and history=true at depth 1 for changes."),
@@ -232,7 +320,7 @@ def register(registry) -> None:
          "Inspect runtime code, proxy settings and address getters at a block. Supply optional abi or artifact_id. "
          "Findings are candidates. Use observations to check actual calls."),
         ("index", "POST_contractIndex",
-         "Advance the local historical index by up to max_blocks (1–128). Check complete, indexed_through "
+         "Advance the local historical index by up to max_blocks (1–128). Check complete, stale, gap_count, indexed_through "
          "and failed_block. Writes only index data and spends no gas."),
         ("index_status", "GET_contractIndexStatus",
          "Read the contiguous transaction trace coverage and any blocking failure on this chain."),
@@ -240,16 +328,21 @@ def register(registry) -> None:
          "Read an indexed transaction by tx_hash, including nested call frames, attempts and state accesses."),
         ("observations", "GET_contractObservations",
          "Find indexed calls or state accesses involving address. Use direction in for incoming, kind all "
-         "for both types, and strict to reject incomplete block coverage. Page with limit and offset."),
+         "for both types, and strict to reject incomplete block coverage. Page with limit and cursor."),
         ("simulate", "POST_contractSimulate",
          "Trace a hypothetical call with frames, accesses, success and gas used. Supply a method with optional "
-         "abi or artifact_id, or raw data. Spends no funds and does not create historical records."),
+         "abi or artifact_id, raw data, or intent_id for a prepared transaction. Review the simulation assumptions."),
         ("call", "POST_contractCall",
          "Read or simulate a contract method without signing. Use method and optional abi or artifact_id, or supply only data for a raw call."),
     ):
         schema = input_schema(operation)
-        properties = schema["properties"]
-        required = list(schema.get("required", []))
+        forms = schema["oneOf"] if name == "simulate" else [schema]
+        properties = {k: v for form in forms for k, v in form["properties"].items()}
+        variants = []
+        if name in ("call", "simulate", "discover", "status", "update_watch"):
+            for form in forms:
+                variants.extend(_variants(form, "abi" in form["properties"]))
+        required = ["chain_id"] if name == "simulate" else list(schema.get("required", []))
         if name in ("deployment", "dependencies", "observations"):
             properties["address"] = ADDRESS
             required.append("address")
@@ -257,22 +350,27 @@ def register(registry) -> None:
             properties["artifact_id"] = ARTIFACT
         if name not in ("health", "index", "index_status"):
             properties["inline"] = OUTPUT
-        tool(name, description, _query(operation), properties, required)
+        tool(name, description, _query(operation), properties, required, variants)
+    tool("result", "Read a character page of saved result JSON by result_id. Concatenate text until next_offset is null.",
+         _result, {"result_id": LOCAL_ID, "offset": integer_schema(minimum=0),
+                   "limit": integer_schema(minimum=1, maximum=16384)}, ["result_id"])
     compile_schema = input_schema("POST_contractCompile")
     tool("compile", "Compile a self-contained Solidity project on the configured service. Saves ABI and bytecode locally. "
          "Pass the returned artifact_id to core.evm_prepare or core.evm_call. No signing.",
-         _compile, {**compile_schema["properties"], "inline": OUTPUT}, compile_schema["required"])
+         _compile, {**compile_schema["properties"], "inline": OUTPUT, "retain_inputs": boolean_schema()}, compile_schema["required"])
     deploy, write = input_schema("POST_contractPrepare")["oneOf"]
     tool("prepare", "Prepare an unsigned EIP-1559 transaction and reserve its local nonce. For deploy supply name and artifact_id or abi plus bytecode. "
-         "For write supply to and either data, or method with artifact_id or abi. Value is decimal wei. Review the saved proposal before sending.",
+         "Reuse idempotency_key only for an identical retry. For write supply to and either data, or method with artifact_id or abi. Value is decimal wei. Review the saved proposal before sending.",
          _prepare, {**deploy["properties"], **write["properties"], "kind": {"type": "string", "enum": ["deploy", "write"]},
                     "artifact_id": ARTIFACT, "inline": {**boolean_schema(), "description": "Include full transaction data."}},
-         ["kind", "chain_id", "from"])
+         ["kind", "chain_id", "from"], _variants(deploy, True) + _variants(write, True))
     tool("send", "Sign an exact reviewed proposal locally and broadcast it once. Spends real funds. Requires explicit "
-         "user approval and decimal wei caps including ETH value. Use core.evm_confirm after any uncertain result.",
+         "independent host approval and decimal wei caps including ETH value. Use core.evm_confirm after any uncertain result.",
          _send, {"proposal_id": LOCAL_ID, "chain_id": CHAIN_ID, "approve": {"type": "boolean", "enum": [True]},
                  "account_id": string_schema(min_length=1), "max_fee_per_gas": AMOUNT, "max_total_cost": AMOUNT},
          ["proposal_id", "chain_id", "approve", "max_fee_per_gas", "max_total_cost"])
+    confirm = input_schema("POST_contractConfirm")
     tool("confirm", "Check a submitted proposal_id or an externally broadcast pair of preparation id and tx_hash. "
          "Does not sign or send. Repeat while pending.",
-         _confirm, {**input_schema("POST_contractConfirm")["properties"], "proposal_id": LOCAL_ID, "inline": OUTPUT})
+         _confirm, {**confirm["properties"], "proposal_id": LOCAL_ID, "inline": OUTPUT},
+         variants=[confirm, object_schema({"proposal_id": LOCAL_ID}, required=["proposal_id"], additional_properties=False)])

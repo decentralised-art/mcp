@@ -61,7 +61,14 @@ def default_artifact_root() -> str:
     return ARTIFACT_ROOT_FOLDER
 
 
-DEFAULT_API_BASE = _env_string("API_BASE", "https://api.decentralised.art/chain")
+def pt_endpoint() -> str:
+    fallback = "https://api.decentralised.art/chain"
+    if _setting("DCN_CONTRACTS_URL") and _setting("DCN_CONTRACTS_API_KEY"):
+        fallback = "http://127.0.0.1:18787/chain"
+    return _env_string("API_BASE", fallback)
+
+
+DEFAULT_API_BASE = pt_endpoint()
 DEFAULT_TIMEOUT = parse_timeout(_setting("DECENTRALISED_ART_TIMEOUT"))
 DEFAULT_ARTIFACT_ROOT = default_artifact_root()
 DEFAULT_PREFERRED_TRANSFORMATION_PAIRS = (
