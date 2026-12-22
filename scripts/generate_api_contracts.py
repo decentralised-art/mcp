@@ -18,7 +18,7 @@ SPEC_ROOT = ROOT / "submodules" / "api-spec"
 OUTPUT = ROOT / "src" / "decentralised_art_mcp" / "generated" / "api_contracts.json"
 LEGACY_AUTH_CONTRACTS = ROOT / "scripts" / "compat" / "legacy_auth_contracts.json"
 CONTRACTS_OPERATIONS = {
-    "GET_contractDemand", "POST_contractDemand",
+    "GET_contractDemand", "POST_contractDemand", "GET_contractCapabilities",
     "GET_contractReady", "GET_contractMetrics", "GET_contractCreations",
     "POST_contractStatus", "POST_contractUpdateWatch",
     "POST_contractCompile", "POST_contractPrepare", "POST_contractSend",

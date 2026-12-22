@@ -27,7 +27,8 @@ META = dict(GRAPH, complete=False, evidence="provider_reported", cache_coverage=
 EDGE = dict(FRAME, block_number=41, block_hash=BLOCK, trace_depth=1, source="trace_filter",
             parent_evidence_id=None, recorded_at=42)
 del EDGE["hash"], EDGE["height"]
-PENDING = dict(job_id="job_123", state="queued", retry_after_seconds=2)
+JOB = "123456789012345678901234"
+PENDING = dict(job_id=JOB, state="queued", retry_after_seconds=2)
 
 
 def response(body, status=200, **headers):
@@ -87,7 +88,7 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(self.http.call_count, 5)
         self.http.return_value = response(dict(code="rpc_rate_limited", retry_after_seconds=2),
                                           429, **{"Retry-After": "120"})
-        error = self.call("demand_status", {"job_id": "job_123"}, ok=False)
+        error = self.call("demand_status", {"job_id": JOB}, ok=False)
         self.assertEqual(error["details"]["retry_after_seconds"], 120)
 
     def test_single_block_and_outgoing_filter(self):
@@ -115,7 +116,7 @@ class DemandTests(unittest.TestCase):
     def test_reject_invalid_or_unauthorized_requests_before_http(self):
         for changes in ({"height": 40}, {"to_block": 39}, {"to_block": 2088}, {"chain_id": 2},
                         {"method": "trace_block"}, {"refresh": True}, {"token": KEY},
-                        {"allow_rpc": True}, {"limit": 501}, {"job_id": "job_123"}):
+                        {"allow_rpc": True}, {"limit": 501}, {"job_id": JOB}):
             self.call("demand", dict(SCOPE, **changes), ok=False)
         for params in ({"height": 1, "chain_id": 1, "direction": "in"},
                        {"height": 1, "chain_id": 1, "method": "trace_filter"}):
@@ -123,7 +124,7 @@ class DemandTests(unittest.TestCase):
         for changes in ({}, {"allow_rpc": False}, {"allow_rpc": True, "async": False},
                         {"allow_rpc": True, "cursor": "token"}):
             self.call("demand_start", dict(SCOPE, **changes), ok=False)
-        self.call("demand_status", {"job_id": "job_123", "chain_id": 1}, ok=False)
+        self.call("demand_status", {"job_id": JOB, "chain_id": 1}, ok=False)
         for changes in ({"strict": True}, {"kind": "access"}, {"offset": 1}):
             self.call("observations", dict(GRAPH, **changes), ok=False)
         for changes in ({"strict": False}, {"at_block": 41}, {"history": True}, {"to_block": 2100}):
@@ -146,7 +147,7 @@ class DemandTests(unittest.TestCase):
         self.assertEqual([x.args[1] for x in self.http.call_args_list], ["POST", "GET", "GET"])
 
     def test_wrong_job_or_network_and_failed_post_are_not_replayed(self):
-        query = {"job_id": "job_123"}
+        query = {"job_id": JOB}
         self.http.return_value = response(dict(PENDING, job_id="other"), 202)
         self.call("demand_status", query, ok=False)
         self.http.return_value = response(dict(PAGE, checked=True, chain_id=31337))
@@ -182,6 +183,77 @@ class DemandTests(unittest.TestCase):
         self.http.return_value = response(dict(META, depth=2, edges=[dict(EDGE, depth=2, to=B, parent_evidence_id=TX)]))
         self.call("dependencies", GRAPH, ok=False)
         self.assertEqual(self.call("dependencies", dict(GRAPH, depth=2))["edges"][0]["parent_evidence_id"], TX)
+
+    def test_capabilities_no_rpc_and_chain_pin(self):
+        caps = dict(chain_id=1, project="fixture", scopes=["read"], read_only=True, compile=False,
+                    simulate=False, relay=False, events=False, cache_read_limit=32, cache_queue_ms=1000,
+                    graph=dict(demand=True, complete=False, quality=True, trace_reference_configured=True),
+                    demand=dict(submit=False, cached_read=True, history=False, cancel=False,
+                                idempotency=True, retention_seconds=86400, result_cache_bytes=67108864,
+                                max_history_jobs=50000, max_request_receipts=100000, max_range_blocks=2048,
+                                max_page_size=500, max_active=32, max_per_client=8, limits=["max_rpc_calls"],
+                                restart="resume_undispatched_only"))
+        self.http.side_effect = [response(caps), response(dict(caps, chain_id=31337))]
+        self.assertEqual(self.call("capabilities", {}), caps)
+        self.assertEqual(self.http.call_args.args[1:], ("GET", URL + "/capabilities"))
+        self.call("capabilities", {}, ok=False)
+
+    def test_quality_scoped_reports(self):
+        sample = dict(address=A, block_number=41, block_hash=BLOCK, recorded_at=42, kind="eip1967",
+                      beacon=None, implementation=B, changed=None)
+        quality = dict(from_block=40, to_block=41, covered_blocks=2, dual_blocks=1, missing_ranges=[],
+                       last_checked_at=42, proxy_history=[sample], truncated=False,
+                       static_edges=[{"from": B, "to": A, "kind": "link", "source": "PUSH20", "block_number": 40},
+                                     {"from": B, "to": A, "kind": "source", "source": "catalogue:getter",
+                                      "block_number": 30, "end_block": None, "block_hash": BLOCK}],
+                       sources=[dict(address=A, origin="solc_metadata", license="MIT", source_hash=TX),
+                                dict(address=B, origin="unknown", license=None, source_hash=None)])
+        graph = dict(META, quality=quality, edges=[dict(EDGE, trace_verification="dual")])
+        query = dict(GRAPH, quality=True)
+        for args in (dict(chain_id=1, address=A, quality=True), dict(SCOPE, quality=True)):
+            self.call("dependencies", args, ok=False)
+        self.call("observations", query, ok=False)
+        self.http.assert_not_called()
+        self.http.return_value = response(graph)
+        self.assertEqual(self.call("dependencies", query), graph)
+        self.assertEqual(self.http.call_args.kwargs["params"]["quality"], "true")
+        for change in (dict(edges=[EDGE]), dict(quality=dict(quality, dual_blocks=3)),
+                       dict(quality=dict(quality, proxy_history=[dict(sample, address=B)])),
+                       dict(quality=dict(quality, missing_ranges=[dict(from_block=40, to_block=40)])),
+                       dict(quality=dict(quality, static_edges=[{"from": A, "to": B}])), dict(quality=None)):
+            self.http.return_value = response(dict(graph, **change))
+            self.call("dependencies", query, ok=False)
+        large = dict(graph, quality=dict(quality, sources=quality["sources"] * 65))
+        self.http.return_value = response(large)
+        summary = self.call("dependencies", query)["quality_summary"]
+        self.assertEqual(summary["dual_blocks"], 1)
+        self.assertEqual(summary["list_lengths"]["sources"], 130)
+        self.assertTrue(all(call.args[1] == "GET" for call in self.http.call_args_list))
+
+    def test_verification_and_proxy_require_explicit_start(self):
+        paid = dict(SCOPE, verify_traces=True, proxy_address=A, idempotency_key="key-1",
+                    max_rpc_calls=30, max_rpc_cu=1500)
+        for key in ("verify_traces", "proxy_address", "idempotency_key", "max_rpc_calls", "max_rpc_cu"):
+            self.call("demand", dict(SCOPE, **{key: paid[key]}), ok=False)
+        self.call("demand_start", paid, ok=False)
+        self.call("demand_start", dict(paid, proxy_address="bad", allow_rpc=True), ok=False)
+        self.http.assert_not_called()
+        self.http.return_value = response(dict(PAGE, checked=True, trace_verification="dual"))
+        result = self.call("demand_start", dict(paid, allow_rpc=True))
+        self.assertEqual(result["trace_verification"], "dual")
+        self.assertEqual(self.http.call_args.kwargs["json"], {**paid, "async": True})
+        self.http.return_value = response(dict(PAGE, checked=True, trace_verification="single"))
+        self.call("demand_start", dict(paid, allow_rpc=True), ok=False)
+
+    def test_verification_errors_retain_job_retry_and_reason(self):
+        for status, reason in ((409, "trace_disagreement"), (503, "trace_reference_unavailable"),
+                               (429, "rpc_quota_exceeded")):
+            self.http.return_value = response(dict(code=reason, message=KEY, retry_after_seconds=9),
+                                              status, **{"Retry-After": "3", "X-DCN-Job-Id": JOB})
+            error = self.call("demand_status", {"job_id": JOB}, ok=False)
+            self.assertEqual(error["details"], dict(operation="GET_contractDemand", job_id=JOB,
+                                                   status_code=status, reason=reason, retry_after_seconds=9))
+        self.assertEqual(self.http.call_count, 3)
 
     def test_large_pages_retain_coverage_and_can_be_read_locally(self):
         items = [dict(FRAME, evidence_id=f"0x{i:064x}", trace_address=[i]) for i in range(50)]

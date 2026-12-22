@@ -66,6 +66,8 @@ def report(client, params):
         if not (start or poll) or (poll and data["job_id"] != params["job_id"]):
             raise ContractError("Unexpected job ID in the demand response.")
         return {key: data[key] for key in ("job_id", "state", "retry_after_seconds")}
+    if start and params.get("verify_traces") and data.get("trace_verification") != "dual":
+        raise ContractError("The checked report lacks dual verification.")
     if data["checked"] != (start or poll) or (not (start or poll) and not data["cache_hit"]):
         raise ContractError("Unexpected cache or chain verification status.")
     if (("method" in params and data["source"] != params["method"])
@@ -81,7 +83,7 @@ def graph_variants(schema, dependencies):
     regular, cached = deepcopy(schema), deepcopy(schema)
     regular["properties"].pop("scope")
     if dependencies:
-        for key in ("from_block", "to_block"):
+        for key in ("from_block", "to_block", "quality"):
             regular["properties"].pop(key)
     for key in (("at_block", "history", "strict") if dependencies else ("offset", "strict")):
         cached["properties"].pop(key)
@@ -90,6 +92,31 @@ def graph_variants(schema, dependencies):
     cached["required"] += ["scope", "from_block", "to_block"]
     cached["properties"]["cursor"]["maxLength"] = 512
     return [regular, cached]
+
+
+def _quality(data, address):
+    quality = data.get("quality")
+    first, last = data["from_block"], data["to_block"]
+    if (not quality or (quality["from_block"], quality["to_block"]) != (first, last)
+            or quality["dual_blocks"] > quality["covered_blocks"]
+            or any(row.get("trace_verification") not in ("single", "dual") for row in data["edges"])):
+        raise ContractError("Missing or inconsistent trace verification.")
+    end = first - 1
+    missing = 0
+    for gap in quality["missing_ranges"]:
+        if not end < gap["from_block"] <= gap["to_block"] <= last:
+            raise ContractError("Overlapping or invalid missing block intervals.")
+        missing += gap["to_block"] - gap["from_block"] + 1
+        end = gap["to_block"]
+    coverage = "none" if not quality["covered_blocks"] else "partial" if missing else "covered"
+    if missing + quality["covered_blocks"] != last - first + 1 or data["cache_coverage"] != coverage:
+        raise ContractError("Inconsistent report coverage.")
+    for sample in quality["proxy_history"]:
+        if (sample["address"].lower() != address.lower() or not first <= sample["block_number"] <= last):
+            raise ContractError("Proxy sample outside requested address or range.")
+    endpoint = "from" if data["direction"] == "out" else "to"
+    if any(edge[endpoint].lower() != address.lower() for edge in quality["static_edges"]):
+        raise ContractError("Static edge outside requested root or direction.")
 
 
 def graph_query(client, operation, address, params):
@@ -103,6 +130,8 @@ def graph_query(client, operation, address, params):
             or data.get("evidence") != "provider_reported" or "cache_coverage" not in data):
         raise ContractError("Expected locally retained reports for the requested address and direction.")
     _records(data, dict(params, address=address), graph=operation == "GET_contractDependencies")
+    if params.get("quality"):
+        _quality(data, address)
     return data
 
 
@@ -126,10 +155,12 @@ def register(tool, compact, output):
             description = (
                 "Only with explicit authorization, start a metered trace job. Requires follow access. "
                 "Even a cache hit checks the anchor and consumes RPC units. The limit controls page size only. "
+                "Use verify_traces=true to require two matching sources and proxy_address to sample at the end block. "
                 "Poll core.evm_demand_status after retry_after_seconds. No signing or transaction submission."
             )
         else:
-            props.pop("refresh")
+            for key in set(props) - query.keys():
+                props.pop(key)
             props["cursor"] = query["cursor"]
             name = "demand"
             description = (

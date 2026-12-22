@@ -55,7 +55,14 @@ def _compact(result: dict, inline: bool) -> dict:
         "mode", "intent_id", "trace_available", "receipt_only", "catalogue_status", "observation_status",
         "success", "tx_index", "simulated", "gas_used", "value", "block_timestamp",
         "scope", "evidence", "cache_coverage", "source", "cache_hit", "checked", "anchor_hash", "recorded_at",
+        "trace_verification",
     )}
+    if result.get("scope") == "demand" and isinstance(result.get("quality"), dict):
+        quality = result["quality"]
+        summary["quality_summary"] = {
+            field: quality[field] for field in ("covered_blocks", "dual_blocks", "last_checked_at", "truncated")
+        }
+        summary["quality_summary"]["list_lengths"] = {k: len(v) for k, v in quality.items() if isinstance(v, list)}
     counts = {k: len(v) for k, v in result.items() if isinstance(v, list)}
     return {**summary, "result_id": digest, "result_path": path, "list_lengths": counts, "saved": True}
 
@@ -66,6 +73,8 @@ def _compile(client, params):
     result = client.request("POST_contractCompile", params)
     digest, path = records.save("compiled", result)
     metadata = {k: result[k] for k in ("artifact_hash", "compiler", "warnings", "source_hashes")}
+    if "source_licenses" in result:
+        metadata["source_licenses"] = result["source_licenses"]
     if retain:
         inputs_id, inputs_path = records.save("compiler-inputs", {
             "request": params, "artifact_id": digest, "artifact_hash": result["artifact_hash"],
@@ -354,6 +363,8 @@ def register(registry, *, include_optional=False) -> None:
 
     demand.register(tool, _compact, OUTPUT)
     for name, operation, description in (
+        ("capabilities", "GET_contractCapabilities",
+         "Check local permissions, job limits, configured trace reference and graph quality support without RPC."),
         ("ready", "GET_contractReady", "Actively probe readiness and capabilities. May spend RPC units. A successful response may report ready=false."),
         ("metrics", "GET_contractMetrics", "Read service metrics when authorized."),
         ("status", "POST_contractStatus", "Recover the recorded proposal by chain_id and either id or idempotency_key. Does not relay."),
@@ -365,6 +376,7 @@ def register(registry, *, include_optional=False) -> None:
         ("dependencies", "GET_contractDependencies",
          "Traverse configured dependencies (out) or dependents (in). Use at_block for history. "
          "For offline reported calls use scope=demand with from_block and to_block, depth 1–8, limit and cursor. "
+         "Add quality=true for coverage, freshness, static references, proxy samples and source licenses. "
          "Match evidence_id across traces and edges. Reports are always partial."),
         ("follow", "POST_contractFollow",
          "Start monitoring an existing contract from an inclusive confirmed block. Supply its ABI and dynamic "

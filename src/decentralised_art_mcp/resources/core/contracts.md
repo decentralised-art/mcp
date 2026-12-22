@@ -10,7 +10,7 @@ Set both variables on the MCP host before starting the process. Restart the host
 - `DCN_CONTRACTS_URL` is a local HTTP(S) endpoint at `/chain/contracts` or `/contracts`. The client accepts only `127.0.0.1`, `[::1]` and `localhost`. Verify the local service is configured to use the intended local chain.
 - `DCN_CONTRACTS_API_KEY` is that service's access key. Keep it in local secret settings. Never send it in chat or tool arguments.
 
-An enabled host advertises 26 EVM tools. The EVM transport sends its access key only to the configured endpoint and rejects redirects and per-call origin changes. With both services enabled, PT requests use the host's fixed `API_BASE`, defaulting to `http://127.0.0.1:18787/chain`. A PT-only host keeps its previous default. Incomplete EVM settings stop startup. Dual mode requires a loopback PT origin and an explicit `chain_id` for publication. The disposable Hardhat test harness also requires explicit `API_BASE`, `DCN_CONTRACTS_URL`, `DCN_EVM_CHAIN_ID=31337` and `DCN_PT_CHAIN_ID=31337`. The HTTP client submits the project header with every EVM request.
+An enabled host advertises 27 EVM tools. The EVM transport sends its access key only to the configured endpoint and rejects redirects and per-call origin changes. With both services enabled, PT requests use the host's fixed `API_BASE`, defaulting to `http://127.0.0.1:18787/chain`. A PT-only host keeps its previous default. Incomplete EVM settings stop startup. Dual mode requires a loopback PT origin and an explicit `chain_id` for publication. The disposable Hardhat test harness also requires explicit `API_BASE`, `DCN_CONTRACTS_URL`, `DCN_EVM_CHAIN_ID=31337` and `DCN_PT_CHAIN_ID=31337`. The HTTP client submits the project header with every EVM request.
 
 Read and prepare operations require no private key. Set `DCN_EVM_PROJECT` to a stable identifier for this service (default `local`). Use a private, persistent, absolute `DECENTRALISED_ART_ARTIFACT_ROOT` per operator. Give the CLI and the server the same configuration. Keep each project's credentials, accounts and artifact permissions isolated at the OS level.
 
@@ -26,7 +26,7 @@ An interval takes an address and spans 1–2048 inclusive blocks. For a single b
 
 1. A local page has `checked=false`. Check `recorded_at` and `anchor_hash`. A `not_indexed` error means no matching snapshot exists. It triggers no fetch.
 2. Only when the user has authorized RPC use, call `core.evm_demand_start` with the same scope and `allow_rpc=true`. It always requests an asynchronous job. The host key needs `follow` or `admin`. Checking a stored anchor consumes RPC units even on a hit. Set `refresh=true` to request fresh traces. The page size limits the response only. Narrow the interval when more than 64 blocks have matches.
-3. If the result is queued or running, wait at least `retry_after_seconds`, then call `core.evm_demand_status` with only `job_id` using the same host key. Repeat until a checked first page or an error arrives. Job IDs expire and disappear on restart. After an uncertain submission or missing job, check the local page before considering another job.
+3. If the result is queued or running, wait at least `retry_after_seconds`, then call `core.evm_demand_status` with only `job_id` using the same host key. Repeat until a checked first page or an error arrives. Durable journals keep job IDs for a limited time. A result page can be evicted earlier. After an uncertain submission or missing job, check the local page before considering another job.
 4. For further pages pass `next_cursor` as `cursor` to `core.evm_demand` with the original scope. Stop at null. After a stale cursor, restart the query and discard earlier pages. Use `core.evm_result` to page through a large saved response, or request `inline=true`.
 
 To see cached reports as edges, pass the following to `core.evm_dependencies`. For the corresponding frames use `core.evm_observations` with the same arguments except `depth`. Both reads use the local project cache. Both default to outgoing edges, so send `direction` explicitly. Omit `scope` for the original dependency and indexed execution queries.
@@ -38,6 +38,26 @@ To see cached reports as edges, pass the following to `core.evm_dependencies`. F
 Match `evidence_id` across views. Graph depth counts address hops (1–8). Each hop can originate in a different transaction. Use `tx_hash`, `trace_address` and `trace_depth` to interpret a trace within one transaction. Follow `parent_evidence_id` for the traversal. Check `success` and `reverted`. A null rollback status leaves the effective outcome unknown.
 
 The graph combines overlapping reports and can include incidental matches. `cache_coverage` describes which intervals were retained for the requested address and direction. Even `covered` remains `provider_reported` with `complete=false`. An empty page cannot prove that the address was unused. Pass each view's own cursor back to that view with unchanged filters.
+
+## Check quality and proxy history
+
+Use `core.evm_capabilities` with an empty object to inspect local permissions, job limits and trace configuration. A configured reference may be unavailable at runtime. Start this example job only after authorization for RPC costs. Save a unique idempotency key before submitting. Preserve the job fields and key if the same submission has an uncertain outcome.
+
+```json
+{"chain_id":1,"height":22000001,"method":"trace_block","allow_rpc":true,"idempotency_key":"example-22000001-1","max_rpc_calls":24,"verify_traces":true,"proxy_address":"0x1111111111111111111111111111111111111111"}
+```
+
+Check that the terminal report has `trace_verification="dual"`. HTTP 409 `trace_disagreement` signals conflicting reports. HTTP 503 `trace_reference_unavailable` signals that verification could not run. Error details include the HTTP `status_code`, `reason` and any `retry_after_seconds`. Do not downgrade verification or submit a new paid request automatically.
+
+Read the retained snapshot with `core.evm_dependencies`.
+
+```json
+{"chain_id":1,"address":"0x1111111111111111111111111111111111111111","scope":"demand","direction":"out","from_block":22000000,"to_block":22000001,"quality":true}
+```
+
+Read `quality.covered_blocks`, `dual_blocks`, `missing_ranges` and `last_checked_at` for the root and direction. Compare `edges` with `quality.static_edges`. A static reference may never execute. `quality.sources` includes compiler declarations when available. Unknown licenses remain unknown. Check `quality.truncated` for omitted static or source records. Large saved responses include a `quality_summary` and a result ID.
+
+Each `quality.proxy_history` entry samples the primary provider at one height. A change between two samples bounds the interval of a change, and can miss intervening versions. For finer coverage, explicitly authorize sampling additional heights. Only trace reports undergo dual comparison. `complete=false` still applies.
 
 ## Read and compile
 

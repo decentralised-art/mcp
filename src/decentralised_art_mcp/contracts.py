@@ -19,14 +19,20 @@ class ContractError(DecentralisedArtMcpError):
 def _report_error(response, error, details):
     """Return local guidance. Never echo provider messages or a submitted API key."""
     reason = details.get("reason")
-    if reason in ("rpc_budget_exceeded", "rpc_quota_exceeded", "rpc_ledger_mismatch", "budget_required"):
-        return "RPC access is paused. Use cached pages and check the budget with the operator before starting another job."
     wait = error.get("retry_after_seconds") if isinstance(error, dict) else None
     header = response.headers.get("Retry-After")
     if isinstance(header, str) and re.fullmatch(r"[0-9]{1,9}", header):
         wait = max(int(header), wait if type(wait) is int else 0)
     if type(wait) is int and 0 < wait < 1_000_000_000:
         details["retry_after_seconds"] = wait
+    if reason in ("rpc_budget_exceeded", "rpc_quota_exceeded", "rpc_ledger_mismatch", "budget_required"):
+        return "RPC access is paused. Use cached pages and check the budget with the operator before starting another job."
+    if reason == "trace_reference_unavailable":
+        return "Dual verification requires a second trace source. Check the configuration before starting another job."
+    if reason == "trace_disagreement":
+        return "The two trace reports disagree. Discard this result and investigate both sources before retrying."
+    if reason == "job_result_evicted":
+        return "The checked page expired. Read the cached scope and inspect its trace_verification."
     if reason == "not_indexed":
         return "No cached report matches these filters. With explicit RPC authorization use core.evm_demand_start."
     if reason == "job_not_found":
@@ -142,6 +148,9 @@ class ContractsClient:
             key = self.session.headers["X-DCN-Contracts-Key"]
             if isinstance(code, str) and key not in code and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", code):
                 details["reason"] = code
+            handle = response.headers.get("X-DCN-Job-Id") or payload.get("job_id")
+            if isinstance(handle, str) and key not in handle and re.fullmatch(r"[a-zA-Z0-9_-]{24}", handle):
+                details["job_id"] = handle
             message = "Contracts request failed."
             if operation in ("GET_contractDemand", "POST_contractDemand") or payload.get("scope") == "demand":
                 message = _report_error(response, error, details)
@@ -153,6 +162,8 @@ class ContractsClient:
         try:
             data = response.json()
             validate_response(operation, data, status)
+            if operation == "GET_contractCapabilities" and chain and str(data["chain_id"]) != chain:
+                raise ValidationError("Unexpected capabilities network.")
             if operation in ("GET_contractDemand", "POST_contractDemand") or payload.get("scope") == "demand":
                 if (status == 202) != ("job_id" in data):
                     raise ValidationError("Unexpected job state.")

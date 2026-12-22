@@ -212,9 +212,11 @@ class ContractsTests(unittest.TestCase):
     def test_compile_deploy_send_and_confirm(self):
         self.http.return_value = response({"abi": ABI, "bytecode": CODE, "runtime_template": CODE,
                                            "compiler": "0.8.30", "source_hashes": {"T.sol": HASH},
+                                           "source_licenses": {"T.sol": "MIT"},
                                            "warnings": [], "artifact_hash": HASH})
         compiled = self.invoke("compile", sources={"T.sol": "contract Text {}"}, entry="T.sol", contract="Text")
         self.assertNotIn("bytecode", compiled)
+        self.assertEqual(compiled["source_licenses"], {"T.sol": "MIT"})
         self.assertEqual(json.loads(Path(compiled["artifact_path"]).read_text())["abi"], ABI)
         self.tx["data"] = CODE + encode(["string"], ["Świat"]).hex()
         del self.intent["abi"], self.intent["bytecode"]

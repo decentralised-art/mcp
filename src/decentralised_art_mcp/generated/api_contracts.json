@@ -346,6 +346,317 @@
       },
       "security": []
     },
+    "GET_contractCapabilities": {
+      "method": "GET",
+      "path": "/contracts/capabilities",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "description": "Local configuration and permissions for the requesting credential.",
+          "example": {
+            "cache_queue_ms": 2000,
+            "cache_read_limit": 128,
+            "chain_id": 31337,
+            "compile": false,
+            "demand": {
+              "cached_read": true,
+              "cancel": true,
+              "history": true,
+              "idempotency": true,
+              "limits": [
+                "max_rpc_calls",
+                "max_rpc_cu"
+              ],
+              "max_active": 32,
+              "max_history_jobs": 50000,
+              "max_page_size": 500,
+              "max_per_client": 8,
+              "max_range_blocks": 2048,
+              "max_request_receipts": 100000,
+              "pricing": {
+                "primary": {
+                  "default_cu": 20,
+                  "methods": {
+                    "trace_block": 200
+                  }
+                },
+                "reference": {
+                  "default_cu": 20,
+                  "methods": {}
+                },
+                "unit": "configured_cu"
+              },
+              "restart": "resume_undispatched_only",
+              "result_cache_bytes": 67108864,
+              "retention_seconds": 86400,
+              "submit": true
+            },
+            "events": false,
+            "graph": {
+              "complete": false,
+              "demand": true
+            },
+            "project": "local",
+            "read_only": false,
+            "relay": false,
+            "scopes": [
+              "read",
+              "follow"
+            ],
+            "simulate": false
+          },
+          "properties": {
+            "cache_queue_ms": {
+              "maximum": 30000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "cache_read_limit": {
+              "maximum": 1024,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "compile": {
+              "type": "boolean"
+            },
+            "demand": {
+              "properties": {
+                "cached_read": {
+                  "type": "boolean"
+                },
+                "cancel": {
+                  "type": "boolean"
+                },
+                "history": {
+                  "type": "boolean"
+                },
+                "idempotency": {
+                  "type": "boolean"
+                },
+                "limits": {
+                  "items": {
+                    "enum": [
+                      "max_rpc_calls",
+                      "max_rpc_cu"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "max_active": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_history_jobs": {
+                  "description": "Journal capacity across all credentials.",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_page_size": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_per_client": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_range_blocks": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_request_receipts": {
+                  "description": "Recent request receipts retained across jobs.",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "pricing": {
+                  "description": "Current RPC debit schedules, present when submit is enabled. These are local cost units.",
+                  "properties": {
+                    "primary": {
+                      "properties": {
+                        "default_cu": {
+                          "description": "Configured cost of a method with no override.",
+                          "format": "int64",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "methods": {
+                          "additionalProperties": {
+                            "format": "int64",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": "Configured cost overrides keyed by RPC method. Method availability is independent.",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "default_cu",
+                        "methods"
+                      ],
+                      "title": "EvmRpcSchedule",
+                      "type": "object"
+                    },
+                    "reference": {
+                      "properties": {
+                        "default_cu": {
+                          "description": "Configured cost of a method with no override.",
+                          "format": "int64",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "methods": {
+                          "additionalProperties": {
+                            "format": "int64",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": "Configured cost overrides keyed by RPC method. Method availability is independent.",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "default_cu",
+                        "methods"
+                      ],
+                      "title": "EvmRpcSchedule",
+                      "type": "object"
+                    },
+                    "unit": {
+                      "enum": [
+                        "configured_cu"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "primary",
+                    "reference"
+                  ],
+                  "type": "object"
+                },
+                "restart": {
+                  "enum": [
+                    "resume_undispatched_only"
+                  ],
+                  "type": "string"
+                },
+                "result_cache_bytes": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "retention_seconds": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "submit": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "submit",
+                "cached_read",
+                "history",
+                "cancel",
+                "idempotency",
+                "retention_seconds",
+                "result_cache_bytes",
+                "max_history_jobs",
+                "max_request_receipts",
+                "max_range_blocks",
+                "max_page_size",
+                "max_active",
+                "max_per_client",
+                "limits",
+                "restart"
+              ],
+              "type": "object"
+            },
+            "events": {
+              "type": "boolean"
+            },
+            "graph": {
+              "properties": {
+                "complete": {
+                  "enum": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "demand": {
+                  "type": "boolean"
+                },
+                "quality": {
+                  "type": "boolean"
+                },
+                "trace_reference_configured": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "demand",
+                "complete"
+              ],
+              "type": "object"
+            },
+            "project": {
+              "type": "string"
+            },
+            "read_only": {
+              "type": "boolean"
+            },
+            "relay": {
+              "type": "boolean"
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "simulate": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chain_id",
+            "project",
+            "scopes",
+            "read_only",
+            "demand",
+            "graph",
+            "compile",
+            "simulate",
+            "relay",
+            "events",
+            "cache_read_limit",
+            "cache_queue_ms"
+          ],
+          "title": "EvmCapabilities",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
     "GET_contractCreations": {
       "method": "GET",
       "path": "/contracts/creations",
@@ -1034,7 +1345,10 @@
             "type": "integer"
           },
           "job_id": {
-            "minLength": 1,
+            "description": "Opaque handle tied to the submitting credential and journal.",
+            "example": "ZW1hbG9jYWxqb2JpZDEyMzQ1",
+            "pattern": "^[A-Za-z0-9_-]{24}$",
+            "title": "EvmJobId",
             "type": "string"
           },
           "limit": {
@@ -1304,6 +1618,13 @@
               "minimum": 0,
               "title": "EvmBlockNumber",
               "type": "integer"
+            },
+            "trace_verification": {
+              "enum": [
+                "single",
+                "dual"
+              ],
+              "type": "string"
             }
           },
           "required": [
@@ -1331,8 +1652,10 @@
           },
           "properties": {
             "job_id": {
-              "description": "Opaque handle for this process and the submitting credential.",
-              "minLength": 1,
+              "description": "Opaque handle tied to the submitting credential and journal.",
+              "example": "ZW1hbG9jYWxqb2JpZDEyMzQ1",
+              "pattern": "^[A-Za-z0-9_-]{24}$",
+              "title": "EvmJobId",
               "type": "string"
             },
             "retry_after_seconds": {
@@ -1418,6 +1741,10 @@
             "maximum": 500,
             "minimum": 1,
             "type": "integer"
+          },
+          "quality": {
+            "default": false,
+            "type": "boolean"
           },
           "scope": {
             "enum": [
@@ -1800,6 +2127,13 @@
                         "minimum": 0,
                         "type": "integer"
                       },
+                      "trace_verification": {
+                        "enum": [
+                          "single",
+                          "dual"
+                        ],
+                        "type": "string"
+                      },
                       "tx_hash": {
                         "description": "A 32-byte identifier encoded as hexadecimal.",
                         "pattern": "^0x[a-fA-F0-9]{64}$",
@@ -1855,6 +2189,274 @@
                     "string",
                     "null"
                   ]
+                },
+                "quality": {
+                  "description": "Point observations in a retained local snapshot. Trace counts apply to the requested root and direction. Proxy samples apply to the root in either direction and use the primary node. Adjacent samples may have gaps. Changes between samples can be missed.\n",
+                  "properties": {
+                    "covered_blocks": {
+                      "maximum": 2048,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "dual_blocks": {
+                      "maximum": 2048,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "first_checked_at": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "from_block": {
+                      "description": "Block height on the configured network.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "title": "EvmBlockNumber",
+                      "type": "integer"
+                    },
+                    "last_checked_at": {
+                      "description": "Latest relevant trace capture in Unix seconds, independent of chain tip and proxy observations.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "missing_ranges": {
+                      "items": {
+                        "properties": {
+                          "from_block": {
+                            "description": "Block height on the configured network.",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "title": "EvmBlockNumber",
+                            "type": "integer"
+                          },
+                          "to_block": {
+                            "description": "Block height on the configured network.",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "title": "EvmBlockNumber",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "from_block",
+                          "to_block"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "proxy_history": {
+                      "items": {
+                        "properties": {
+                          "address": {
+                            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmAddress",
+                            "type": "string"
+                          },
+                          "beacon": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "block_hash": {
+                            "description": "A 32-byte identifier encoded as hexadecimal.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "title": "EvmHash",
+                            "type": "string"
+                          },
+                          "block_number": {
+                            "description": "Block height on the configured network.",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "title": "EvmBlockNumber",
+                            "type": "integer"
+                          },
+                          "changed": {
+                            "description": "Different resolved version from preceding sample in this window. Null when incomparable.",
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "code_hash": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "implementation": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "implementation_code_hash": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "enum": [
+                              "eip1967",
+                              "beacon",
+                              "eip1167",
+                              "unresolved",
+                              "none"
+                            ],
+                            "type": "string"
+                          },
+                          "recorded_at": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "block_number",
+                          "block_hash",
+                          "recorded_at",
+                          "kind",
+                          "implementation",
+                          "beacon",
+                          "changed"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 2048,
+                      "type": "array"
+                    },
+                    "sources": {
+                      "items": {
+                        "properties": {
+                          "address": {
+                            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmAddress",
+                            "type": "string"
+                          },
+                          "artifact_hash": {
+                            "description": "A 32-byte identifier encoded as hexadecimal.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "title": "EvmHash",
+                            "type": "string"
+                          },
+                          "license": {
+                            "description": "Per-unit SPDX declaration reported by the compiler. No rights inferred.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "origin": {
+                            "enum": [
+                              "solc_metadata",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "source_hash": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "origin",
+                          "source_hash",
+                          "license"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 256,
+                      "type": "array"
+                    },
+                    "static_edges": {
+                      "description": "Direct root edges in query direction with original orientation. Includes sampled proxy links, candidate PUSH20 literals and retained configured relationships. None of these by itself establishes execution. Repeated on each trace page.\n",
+                      "items": {
+                        "properties": {
+                          "block_hash": {
+                            "description": "A 32-byte identifier encoded as hexadecimal.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "title": "EvmHash",
+                            "type": "string"
+                          },
+                          "block_number": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "end_block": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "from": {
+                            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmAddress",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmAddress",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to",
+                          "kind",
+                          "source",
+                          "block_number"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 512,
+                      "type": "array"
+                    },
+                    "to_block": {
+                      "description": "Block height on the configured network.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "title": "EvmBlockNumber",
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "description": "Some static or source records were omitted. Narrow the interval. Trace pagination uses next_cursor separately.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "from_block",
+                    "to_block",
+                    "covered_blocks",
+                    "dual_blocks",
+                    "last_checked_at",
+                    "missing_ranges",
+                    "proxy_history",
+                    "static_edges",
+                    "sources",
+                    "truncated"
+                  ],
+                  "title": "EvmDemandQuality",
+                  "type": "object"
                 },
                 "scope": {
                   "enum": [
@@ -3837,6 +4439,42 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "cache_reads": {
+                  "description": "Dedicated admission for GET demand polling, cached pages and graph reads with scope=demand. Queue counters cover this process since startup.\n",
+                  "properties": {
+                    "expired": {
+                      "description": "Queue deadline expirations.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "max_wait_ms": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "outstanding": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "peak": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "description": "Capacity refusals.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "workers": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
                 "compiling": {
                   "type": "boolean"
                 },
@@ -3847,6 +4485,14 @@
                       "description": "Requests joined to an existing job since startup.",
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "durable": {
+                      "description": "Durable demand journal enabled.",
+                      "type": "boolean"
+                    },
+                    "handoff_enabled": {
+                      "description": "Process handoff of completed polling records enabled.",
+                      "type": "boolean"
                     },
                     "max_active": {
                       "description": "Overall outstanding job limit.",
@@ -3869,18 +4515,23 @@
                       "type": "integer"
                     },
                     "retained": {
-                      "description": "Completed jobs available to poll.",
+                      "description": "Completed jobs retained in memory. Journal retention is separate.",
                       "minimum": 0,
                       "type": "integer"
                     },
                     "retained_bytes": {
-                      "description": "Serialized bytes held for completed pages.",
+                      "description": "Serialized page bytes held in memory.",
                       "minimum": 0,
                       "type": "integer"
                     },
                     "running": {
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "store_healthy": {
+                      "description": "False if a persistence failure requires recovery. Check durable separately.",
+                      "example": true,
+                      "type": "boolean"
                     }
                   },
                   "type": "object"
@@ -6112,6 +6763,42 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "cache_reads": {
+                  "description": "Dedicated admission for GET demand polling, cached pages and graph reads with scope=demand. Queue counters cover this process since startup.\n",
+                  "properties": {
+                    "expired": {
+                      "description": "Queue deadline expirations.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "max_wait_ms": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "outstanding": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "peak": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "description": "Capacity refusals.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "workers": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
                 "compiling": {
                   "type": "boolean"
                 },
@@ -6122,6 +6809,14 @@
                       "description": "Requests joined to an existing job since startup.",
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "durable": {
+                      "description": "Durable demand journal enabled.",
+                      "type": "boolean"
+                    },
+                    "handoff_enabled": {
+                      "description": "Process handoff of completed polling records enabled.",
+                      "type": "boolean"
                     },
                     "max_active": {
                       "description": "Overall outstanding job limit.",
@@ -6144,18 +6839,23 @@
                       "type": "integer"
                     },
                     "retained": {
-                      "description": "Completed jobs available to poll.",
+                      "description": "Completed jobs retained in memory. Journal retention is separate.",
                       "minimum": 0,
                       "type": "integer"
                     },
                     "retained_bytes": {
-                      "description": "Serialized bytes held for completed pages.",
+                      "description": "Serialized page bytes held in memory.",
                       "minimum": 0,
                       "type": "integer"
                     },
                     "running": {
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "store_healthy": {
+                      "description": "False if a persistence failure requires recovery. Check durable separately.",
+                      "example": true,
+                      "type": "boolean"
                     }
                   },
                   "type": "object"
@@ -7987,6 +8687,13 @@
               "description": "Keccak-256 hashes keyed by source unit name.",
               "type": "object"
             },
+            "source_licenses": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "SPDX declarations reported in Solidity compiler metadata, keyed by source unit. Missing entries remain unknown.",
+              "type": "object"
+            },
             "warnings": {
               "items": {
                 "type": "string"
@@ -8257,10 +8964,14 @@
         "description": "Pick one confirmed height or an inclusive from_block and to_block range of up to 2048 blocks with an address. At most 64 blocks in a range may yield matches. For additional pages use GET with the same scope and the returned cursor.\n",
         "example": {
           "address": "0x1111111111111111111111111111111111111111",
+          "async": true,
           "chain_id": 1,
           "direction": "in",
           "from_block": 22000000,
+          "idempotency_key": "trace-22000000-01",
           "limit": 50,
+          "max_rpc_calls": 24,
+          "max_rpc_cu": 2000,
           "method": "trace_filter",
           "to_block": 22000015
         },
@@ -8305,7 +9016,7 @@
             "type": "string"
           },
           "async": {
-            "description": "True returns a job ID on acceptance. False waits for the checked page or error. If omitted, the server waits up to 20 seconds before returning a 202 with a job ID.\n",
+            "description": "For new jobs, true returns a job ID on acceptance. False waits for the checked page or error. If omitted, the server waits up to 20 seconds before returning a 202 with a job ID.\n",
             "type": "boolean"
           },
           "chain_id": {
@@ -8338,11 +9049,32 @@
             "title": "EvmBlockNumber",
             "type": "integer"
           },
+          "idempotency_key": {
+            "description": "Persist this key before submitting a logical demand job. Use printable ASCII without spaces. Keep the same credential, normalized scope, method, page limit, refresh flag and cost caps when retrying. Changing async is safe.\n",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[!-~]{1,128}$",
+            "type": "string"
+          },
           "limit": {
             "default": 100,
             "description": "API page size. Provider fetches cover the requested scope independently.",
             "maximum": 500,
             "minimum": 1,
+            "type": "integer"
+          },
+          "max_rpc_calls": {
+            "description": "Optional cumulative cap on authorized primary and reference RPC attempts, including retries and failed calls. Zero prevents dispatch.\n",
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_rpc_cu": {
+            "description": "Optional cumulative cap in configured RPC cost units. Shared quotas apply independently. The server checks both caps before authorizing each attempt.\n",
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
             "type": "integer"
           },
           "method": {
@@ -8352,6 +9084,17 @@
               "trace_filter"
             ],
             "type": "string"
+          },
+          "proxy_address": {
+            "allOf": [
+              {
+                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                "pattern": "^0x[a-fA-F0-9]{40}$",
+                "title": "EvmAddress",
+                "type": "string"
+              }
+            ],
+            "description": "Sample this address at height or to_block. Include this and verify_traces unchanged on idempotent retry."
           },
           "refresh": {
             "default": false,
@@ -8375,6 +9118,11 @@
               }
             ],
             "description": "Filter the local result set by transaction hash."
+          },
+          "verify_traces": {
+            "default": false,
+            "description": "Require matching normalized traces from the configured primary and reference. No single-source fallback.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -8620,6 +9368,13 @@
               "minimum": 0,
               "title": "EvmBlockNumber",
               "type": "integer"
+            },
+            "trace_verification": {
+              "enum": [
+                "single",
+                "dual"
+              ],
+              "type": "string"
             }
           },
           "required": [
@@ -8647,8 +9402,10 @@
           },
           "properties": {
             "job_id": {
-              "description": "Opaque handle for this process and the submitting credential.",
-              "minLength": 1,
+              "description": "Opaque handle tied to the submitting credential and journal.",
+              "example": "ZW1hbG9jYWxqb2JpZDEyMzQ1",
+              "pattern": "^[A-Za-z0-9_-]{24}$",
+              "title": "EvmJobId",
               "type": "string"
             },
             "retry_after_seconds": {
@@ -12372,5 +13129,5 @@
       ]
     }
   },
-  "spec_commit": "2eaaada7e56d2ac6ef2985704b029d41d8f6c87b"
+  "spec_commit": "fda255dd492957dcb7331de19a3b6aaacdeade97"
 }

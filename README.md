@@ -19,7 +19,7 @@ If you are a user of this repo, the important question is simple:
 
 ## Optional EVM contracts service
 
-To enable the 26 `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
+To enable the 27 `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
 HTTP(S) address at `/chain/contracts` or `/contracts` and configure
 `DCN_CONTRACTS_API_KEY` in the host's secret settings. Remote URLs are rejected.
 With both services enabled, the host pins PT requests to `API_BASE`, defaulting
@@ -38,11 +38,17 @@ catalogue reads, configured dependencies, code inspection, indexed executions
 and traced simulations. It is also available offline through
 `core.documentation` with topic `contracts`.
 
+Use `core.evm_capabilities` to read local permissions and trace configuration.
 Start with `core.evm_demand` for cached call frames. To explore them as a graph,
 use `scope="demand"` on `core.evm_dependencies` or `core.evm_observations`.
 All three read without RPC. A cache miss requires a separate, explicitly authorized
 `core.evm_demand_start` with `allow_rpc=true`. Poll `core.evm_demand_status`
 with its job ID. Use `evidence_id` to match reports across these views.
+Add `verify_traces=true` to require two matching sources and `proxy_address`
+to sample an implementation at the last block of a job. Query
+`core.evm_dependencies` with `scope="demand"` and `quality=true` for the
+observed executions, static references, proxy timeline, source declarations
+and dates and gaps of the retained reports.
 
 For an optional local integration check, start Hardhat at
 `http://127.0.0.1:18545` (chain ID 31337) and the isolated contracts service at
