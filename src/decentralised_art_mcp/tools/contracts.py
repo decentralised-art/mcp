@@ -17,6 +17,7 @@ from ..contract_approval import authorize, check_sender
 from ..contracts import ContractError, ContractsClient, configured
 from ..errors import ValidationError
 from ..schemas import boolean_schema, integer_schema, object_schema, string_schema
+from . import demand
 from .core import TIMEOUT_SCHEMA
 
 CHAIN_ID = integer_schema(minimum=1, maximum=2**53 - 1)
@@ -53,6 +54,7 @@ def _compact(result: dict, inline: bool) -> dict:
         "next_cursor", "indexed_through", "revision", "scanned_through", "stale", "gap_count",
         "mode", "intent_id", "trace_available", "receipt_only", "catalogue_status", "observation_status",
         "success", "tx_index", "simulated", "gas_used", "value", "block_timestamp",
+        "scope", "evidence", "cache_coverage", "source", "cache_hit", "checked", "anchor_hash", "recorded_at",
     )}
     counts = {k: len(v) for k, v in result.items() if isinstance(v, list)}
     return {**summary, "result_id": digest, "result_path": path, "list_lengths": counts, "saved": True}
@@ -248,6 +250,8 @@ def _query(operation):
         path_address = None
         if operation in ("GET_contractDeployment", "GET_contractDependencies", "GET_contractObservations"):
             path_address = params.pop("address")
+        if params.get("scope") == "demand" and operation in ("GET_contractDependencies", "GET_contractObservations"):
+            return _compact(demand.graph_query(client, operation, path_address, params), inline)
         data = client.request(operation, _with_artifact(params), address=path_address)
         if "chain_id" in params and data.get("chain_id", params["chain_id"]) != params["chain_id"]:
             raise ContractError("The response belongs to a different chain.")
@@ -275,6 +279,8 @@ def _query(operation):
             if any(item["chain_id"] != params["chain_id"] for item in data["items"]):
                 raise ContractError("The catalogue returned a deployment on a different chain.")
         if operation in ("GET_contractDependencies", "GET_contractObservations"):
+            if data.get("scope") == "demand":
+                raise ContractError("The server returned a provider report for an index query.")
             if data["direction"] != params.get("direction", "out"):
                 raise ContractError("The dependency direction does not match the request.")
         if operation == "GET_contractObservations":
@@ -346,8 +352,9 @@ def register(registry, *, include_optional=False) -> None:
             with ContractsClient(timeout) as client:
                 return handler(client, {k: v for k, v in params.items() if k != "timeout"})
 
+    demand.register(tool, _compact, OUTPUT)
     for name, operation, description in (
-        ("ready", "GET_contractReady", "Check RPC readiness and enabled capabilities. A successful response may report ready=false."),
+        ("ready", "GET_contractReady", "Actively probe readiness and capabilities. May spend RPC units. A successful response may report ready=false."),
         ("metrics", "GET_contractMetrics", "Read service metrics when authorized."),
         ("status", "POST_contractStatus", "Recover the recorded proposal by chain_id and either id or idempotency_key. Does not relay."),
         ("update_watch", "POST_contractUpdateWatch", "Disable, replace or reanchor a role. Supply expected_version and expected_hash from watch."),
@@ -356,7 +363,9 @@ def register(registry, *, include_optional=False) -> None:
         ("deployments", "GET_contractDeployments", "Search registered deployments by name or address, canonical method or ABI input types, provenance or indexed usage."),
         ("deployment", "GET_contractDeployment", "Fetch a deployment, its ABI, code hash and declared dependency rules."),
         ("dependencies", "GET_contractDependencies",
-         "Traverse dependencies (out) or dependents (in). Use at_block for historical views and history=true at depth 1 for changes."),
+         "Traverse configured dependencies (out) or dependents (in). Use at_block for history. "
+         "For offline reported calls use scope=demand with from_block and to_block, depth 1–8, limit and cursor. "
+         "Match evidence_id across traces and edges. Reports are always partial."),
         ("follow", "POST_contractFollow",
          "Start monitoring an existing contract from an inclusive confirmed block. Supply its ABI and dynamic "
          "rules using a getter or event and field. Persists monitoring locally without signing or sending a transaction."),
@@ -374,7 +383,8 @@ def register(registry, *, include_optional=False) -> None:
          "Read an indexed transaction by tx_hash, including nested call frames, attempts and state accesses."),
         ("observations", "GET_contractObservations",
          "Find indexed calls or state accesses involving address. Use direction in for incoming, kind all "
-         "for both types, and strict to reject incomplete block coverage. Page with limit and cursor."),
+         "for both types, and strict to reject incomplete block coverage. Page with limit and cursor. "
+         "For cached provider calls only set scope=demand with from_block and to_block. Omit strict and offset."),
         ("simulate", "POST_contractSimulate",
          "Trace a hypothetical call with frames, accesses, success and gas used. Supply a method with optional "
          "abi or artifact_id, raw data, or intent_id for a prepared transaction. Review the simulation assumptions."),
@@ -392,6 +402,9 @@ def register(registry, *, include_optional=False) -> None:
         if name in ("deployment", "dependencies", "observations"):
             properties["address"] = ADDRESS
             required.append("address")
+        if name in ("dependencies", "observations"):
+            variants = demand.graph_variants({**schema, "properties": properties, "required": required},
+                                             name == "dependencies")
         if name in ("call", "simulate", "discover"):
             properties["artifact_id"] = ARTIFACT
         if name not in ("health", "index", "index_status"):

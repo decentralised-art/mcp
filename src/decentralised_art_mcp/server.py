@@ -84,6 +84,10 @@ def build_mcp_server(tools: ToolRegistry, resources: ResourceRegistry) -> Server
             )
             for item in tools.describe_tools()
         ]
+        # MCP v1 resolves a direct tools/call before tools/list by asking the
+        # handler for definitions with no request. Include every page in its cache.
+        if request is None:
+            return types.ListToolsResult(tools=all_tools)
         cursor = request.params.cursor if request.params is not None else None
         page, next_cursor = paginate(all_tools, cursor, page_size=DEFAULT_TOOLS_PAGE_SIZE)
         return types.ListToolsResult(tools=page, nextCursor=next_cursor)

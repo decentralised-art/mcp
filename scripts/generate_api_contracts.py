@@ -18,6 +18,7 @@ SPEC_ROOT = ROOT / "submodules" / "api-spec"
 OUTPUT = ROOT / "src" / "decentralised_art_mcp" / "generated" / "api_contracts.json"
 LEGACY_AUTH_CONTRACTS = ROOT / "scripts" / "compat" / "legacy_auth_contracts.json"
 CONTRACTS_OPERATIONS = {
+    "GET_contractDemand", "POST_contractDemand",
     "GET_contractReady", "GET_contractMetrics", "GET_contractCreations",
     "POST_contractStatus", "POST_contractUpdateWatch",
     "POST_contractCompile", "POST_contractPrepare", "POST_contractSend",
@@ -96,12 +97,15 @@ def operation_contract(path: str, method: str, operation: dict[str, Any],
     if "$ref" in request_body:
         request_body = resolve(request_body, source)
     responses = operation.get("responses", {})
-    response_schemas = {
-        str(status): json_schema(response.get("content", {}), source)
-        for status, response in sorted(responses.items())
-        if re.fullmatch(r"2\d\d", str(status)) and
-        "application/json" in response.get("content", {})
-    }
+    response_schemas = {}
+    for status, response in sorted(responses.items()):
+        if not re.fullmatch(r"2\d\d", str(status)):
+            continue
+        # Async operations share a referenced 202 response component.
+        if "$ref" in response:
+            response = resolve(response, source)
+        if "application/json" in response.get("content", {}):
+            response_schemas[str(status)] = json_schema(response["content"], source)
     return {
         "method": method.upper(),
         "path": path,

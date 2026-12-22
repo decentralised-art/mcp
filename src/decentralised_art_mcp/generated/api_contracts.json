@@ -421,6 +421,7 @@
               "type": "integer"
             },
             "complete": {
+              "description": "Always false in selective mode. Strict queries and used=false then return HTTP 409 with incomplete_range.",
               "type": "boolean"
             },
             "coverage": {
@@ -460,7 +461,7 @@
                   "type": "integer"
                 },
                 "complete": {
-                  "description": "All block transactions from the configured start through tip have been traced.",
+                  "description": "All block transactions from the configured start through tip have been traced. Always false in selective or receipt-only mode.",
                   "type": "boolean"
                 },
                 "error": {
@@ -494,6 +495,7 @@
                   "type": "integer"
                 },
                 "gap_count": {
+                  "description": "Block-level gaps. Failed and pending selected traces are counted separately in selection.",
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -539,7 +541,7 @@
                   "type": "array"
                 },
                 "indexed_through": {
-                  "description": "Last block in the contiguous indexed range, or null before the first block.",
+                  "description": "Last contiguous fully traced block. Null before the first such block and in selective or receipt-only mode.",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": [
@@ -558,6 +560,10 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "receipt_only": {
+                  "description": "The receipts-v1 profile indexes receipts without requesting execution traces. GET /contracts/live-calls reports operator-supplied calls separately.\n",
+                  "type": "boolean"
+                },
                 "revision": {
                   "minimum": 0,
                   "type": "integer"
@@ -568,6 +574,103 @@
                     "integer",
                     "null"
                   ]
+                },
+                "selection": {
+                  "allOf": [
+                    {
+                      "description": "A transaction is selected once if its top-level recipient, successfully created top-level contract or a receipt log emitter matches a configured address. Other internal interactions may be missed. Each selected transaction is traced as a whole. Counts describe the visible history prefix in coverage responses and the stored queue in metrics.\n",
+                      "properties": {
+                        "addresses": {
+                          "description": "Sorted, normalized addresses bound to this history index.",
+                          "items": {
+                            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmAddress",
+                            "type": "string"
+                          },
+                          "maxItems": 256,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "batch_size": {
+                          "description": "Maximum number of selected transactions to trace per indexing pass.",
+                          "maximum": 128,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "candidates": {
+                          "description": "Total selected transactions, equal to verified plus pending plus failed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "description": "Selected transactions whose latest trace attempt failed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "first_unresolved": {
+                          "description": "Earliest block containing a pending or failed transaction, or null if none.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "pending": {
+                          "description": "Selected transactions awaiting their first trace attempt.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "retry_after_ms": {
+                          "description": "Unix timestamp in milliseconds until which automatic tracing is paused for this chain when the RPC method is unavailable. Zero indicates no chain-wide pause. Individual retries can still have their own delays.\n",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "verified": {
+                          "description": "Selected transactions with verified execution evidence.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "addresses",
+                        "batch_size",
+                        "candidates",
+                        "verified",
+                        "pending",
+                        "failed",
+                        "first_unresolved",
+                        "retry_after_ms"
+                      ],
+                      "title": "EvmTraceSelection",
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "complete": {
+                          "description": "The selection is verified through the confirmed tip and the source is current.",
+                          "type": "boolean"
+                        },
+                        "through": {
+                          "description": "Last contiguous block with verified receipts and all selected traces verified, or null before the first such block.\n",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "through",
+                        "complete"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "Present only in selective tracing mode. Completion applies solely to the configured selection."
                 },
                 "source_state": {
                   "type": "string"
@@ -588,13 +691,13 @@
                   "description": "Confirmed block height targeted by this index."
                 },
                 "transactions": {
-                  "description": "Transaction count in the index.",
+                  "description": "Number of transactions with verified execution evidence. In selective mode this counts verified candidates.",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": "integer"
                 },
                 "verified_through": {
-                  "description": "Last contiguous verified block per layer. Frames and accesses publish atomically.",
+                  "description": "Last contiguous verified block per layer. Frames and accesses are null in selective or receipt-only mode.",
                   "properties": {
                     "accesses": {
                       "minimum": 0,
@@ -769,8 +872,11 @@
                     "type": "object"
                   },
                   "matched_usage": {
-                    "description": "The requested selector was seen in a successful later top-level call.",
-                    "type": "boolean"
+                    "description": "The requested selector was seen in a successful later top-level call. Null if selective mode cannot establish a match.\n",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   },
                   "metadata": {
                     "description": "Optional operator declaration for the creation, independent of execution evidence.",
@@ -831,8 +937,11 @@
                     "type": "integer"
                   },
                   "used": {
-                    "description": "A later successful call to this address was observed before the snapshot ended.",
-                    "type": "boolean"
+                    "description": "A later successful call to this address was observed before the snapshot ended. Null when no such call was observed in selective mode.\n",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -869,6 +978,382 @@
             "items"
           ],
           "title": "EvmCreations",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractDemand": {
+      "method": "GET",
+      "path": "/contracts/demand",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "cursor": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ],
+            "type": "string"
+          },
+          "from_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "height": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "method": {
+            "enum": [
+              "trace_block",
+              "trace_filter"
+            ],
+            "type": "string"
+          },
+          "to_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "tx_hash": {
+            "description": "A 32-byte identifier encoded as hexadecimal.",
+            "pattern": "^0x[a-fA-F0-9]{64}$",
+            "title": "EvmHash",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
+          "example": {
+            "anchor_hash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "cache_hit": false,
+            "chain_id": 1,
+            "checked": true,
+            "complete": false,
+            "evidence": "provider_reported",
+            "from_block": 22000000,
+            "items": [
+              {
+                "depth": 1,
+                "evidence_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "from": "0x2222222222222222222222222222222222222222",
+                "hash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "height": 22000002,
+                "op": "CALL",
+                "reverted": null,
+                "selector": "0x12345678",
+                "success": true,
+                "to": "0x1111111111111111111111111111111111111111",
+                "trace_address": [
+                  0
+                ],
+                "tx_hash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "tx_index": 3
+              }
+            ],
+            "next_cursor": null,
+            "recorded_at": 1797883200,
+            "source": "trace_filter",
+            "to_block": 22000015
+          },
+          "properties": {
+            "anchor_hash": {
+              "allOf": [
+                {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                }
+              ],
+              "description": "Hash of the block at the upper end of the requested interval."
+            },
+            "cache_hit": {
+              "description": "Frames came from a previously stored result. A POST may still have spent units validating the anchor.",
+              "type": "boolean"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "checked": {
+              "description": "True for a page checked by a POST job, including a result retrieved by job_id. False for GET by scope.",
+              "type": "boolean"
+            },
+            "complete": {
+              "description": "Provider reports do not establish exhaustive coverage. An empty page cannot prove absence of use.",
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "provider_reported"
+              ],
+              "type": "string"
+            },
+            "from_block": {
+              "description": "Block height on the configured network.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "EvmBlockNumber",
+              "type": "integer"
+            },
+            "items": {
+              "items": {
+                "properties": {
+                  "depth": {
+                    "maximum": 1025,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "evidence_id": {
+                    "allOf": [
+                      {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Stable identity of a reported trace across pages, directions and overlapping scopes. Derived from chain, block hash, transaction hash and trace path."
+                  },
+                  "from": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "height": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "enum": [
+                      "CALL",
+                      "STATICCALL",
+                      "DELEGATECALL",
+                      "CALLCODE",
+                      "CREATE",
+                      "CREATE2",
+                      "SELFDESTRUCT"
+                    ],
+                    "type": "string"
+                  },
+                  "recorded_at": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "reverted": {
+                    "description": "True on failure or ancestor rollback. Null if filtered ancestors leave the effective outcome unknown.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "selector": {
+                    "pattern": "^0x[a-fA-F0-9]{8}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "enum": [
+                      "trace_filter",
+                      "trace_block"
+                    ],
+                    "type": "string"
+                  },
+                  "success": {
+                    "description": "Whether this frame itself succeeded.",
+                    "type": "boolean"
+                  },
+                  "to": {
+                    "description": "Recipient, created contract or SELFDESTRUCT beneficiary. Null on a failed creation.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "trace_address": {
+                    "description": "Zero-based child positions from the transaction root. Empty for the root.",
+                    "items": {
+                      "maximum": 65535,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "maxItems": 1025,
+                    "type": "array"
+                  },
+                  "tx_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "tx_index": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "evidence_id",
+                  "height",
+                  "hash",
+                  "tx_index",
+                  "tx_hash",
+                  "trace_address",
+                  "depth",
+                  "op",
+                  "from",
+                  "to",
+                  "selector",
+                  "success",
+                  "reverted"
+                ],
+                "title": "EvmDemandFrame",
+                "type": "object"
+              },
+              "maxItems": 500,
+              "type": "array"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next local GET page. Null ends pagination.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recorded_at": {
+              "description": "Unix time in seconds when this result was recorded.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source": {
+              "enum": [
+                "trace_filter",
+                "trace_block"
+              ],
+              "type": "string"
+            },
+            "to_block": {
+              "description": "Block height on the configured network.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "EvmBlockNumber",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "chain_id",
+            "from_block",
+            "to_block",
+            "source",
+            "anchor_hash",
+            "cache_hit",
+            "checked",
+            "recorded_at",
+            "complete",
+            "evidence",
+            "items",
+            "next_cursor"
+          ],
+          "title": "EvmDemandPage",
+          "type": "object"
+        },
+        "202": {
+          "example": {
+            "job_id": "ZW1hbG9jYWxqb2JpZDEyMzQ1",
+            "retry_after_seconds": 1,
+            "state": "queued"
+          },
+          "properties": {
+            "job_id": {
+              "description": "Opaque handle for this process and the submitting credential.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "retry_after_seconds": {
+              "description": "Wait at least this many seconds before polling. Also sent in Retry-After.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "state": {
+              "enum": [
+                "queued",
+                "running"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "job_id",
+            "state",
+            "retry_after_seconds"
+          ],
+          "title": "EvmDemandPending",
           "type": "object"
         }
       },
@@ -918,6 +1403,13 @@
             ],
             "type": "string"
           },
+          "from_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
           "history": {
             "default": false,
             "type": "boolean"
@@ -927,9 +1419,22 @@
             "minimum": 1,
             "type": "integer"
           },
+          "scope": {
+            "enum": [
+              "demand"
+            ],
+            "type": "string"
+          },
           "strict": {
             "default": false,
             "type": "boolean"
+          },
+          "to_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
           }
         },
         "required": [
@@ -940,203 +1445,452 @@
       "request_schema": null,
       "response_schemas": {
         "200": {
-          "properties": {
-            "address": {
-              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
-              "pattern": "^0x[a-fA-F0-9]{40}$",
-              "title": "EvmAddress",
-              "type": "string"
-            },
-            "anchor": {
-              "description": "Confirmed block used to verify this local view, or null until pinned.",
+          "oneOf": [
+            {
               "properties": {
-                "hash": {
-                  "description": "A 32-byte identifier encoded as hexadecimal.",
-                  "pattern": "^0x[a-fA-F0-9]{64}$",
-                  "title": "EvmHash",
+                "address": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
                   "type": "string"
                 },
-                "number": {
+                "anchor": {
+                  "description": "Confirmed block used to verify this local view, or null until pinned.",
+                  "properties": {
+                    "hash": {
+                      "description": "A 32-byte identifier encoded as hexadecimal.",
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "title": "EvmHash",
+                      "type": "string"
+                    },
+                    "number": {
+                      "description": "Block height on the configured network.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "title": "EvmBlockNumber",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "hash"
+                  ],
+                  "title": "EvmAnchor",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "at_block": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "complete": {
+                  "description": "Coverage of the requested graph. Independent of page size.",
+                  "type": "boolean"
+                },
+                "direction": {
+                  "enum": [
+                    "out",
+                    "in"
+                  ],
+                  "type": "string"
+                },
+                "edges": {
+                  "items": {
+                    "description": "A source contract points to a target in a named role. A null target records a cleared link. The block identifies when the target was reported.\n",
+                    "properties": {
+                      "block_hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "block_number": {
+                        "description": "Block height on the configured network.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "EvmBlockNumber",
+                        "type": "integer"
+                      },
+                      "end_block": {
+                        "description": "Exclusive end of this relation, null while open.",
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "from": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string"
+                      },
+                      "sequence": {
+                        "description": "Order within the block including initial declarations.",
+                        "minimum": -1,
+                        "type": "integer"
+                      },
+                      "source": {
+                        "description": "Origin of this edge. Declared edges come from submitted metadata.",
+                        "enum": [
+                          "declared",
+                          "getter",
+                          "event"
+                        ],
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "An EVM address or null when no address is set.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmOptionalAddress",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "tx_hash": {
+                        "description": "Transaction responsible for the observation, if known.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "version": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "role",
+                      "block_number",
+                      "block_hash",
+                      "source",
+                      "version"
+                    ],
+                    "title": "EvmEdge",
+                    "type": "object"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                "failed": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "indexed_through": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "next_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "revision": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "scope": {
+                  "enum": [
+                    "registered_roles"
+                  ],
+                  "type": "string"
+                },
+                "tip": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "tracked": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "truncated": {
+                  "description": "True when the traversal reached a result bound and data may be omitted.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "chain_id",
+                "address",
+                "direction",
+                "edges",
+                "truncated"
+              ],
+              "title": "EvmGraph",
+              "type": "object"
+            },
+            {
+              "description": "Offline view of the project's retained on-demand reports. Includes failed attempts. Overlapping reports for the same trace path are returned once. Traversal follows reported addresses. It cannot establish authorship or causality between transactions.\n",
+              "properties": {
+                "address": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
+                  "type": "string"
+                },
+                "cache_coverage": {
+                  "description": "Blocks explicitly cached for this root and direction, including full block reports. Incidental matches from another address can exist even with none. Covered refers to requested intervals only. Neither completeness nor freshness is guaranteed.\n",
+                  "enum": [
+                    "none",
+                    "partial",
+                    "covered"
+                  ],
+                  "type": "string"
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "complete": {
+                  "enum": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "depth": {
+                  "maximum": 8,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "direction": {
+                  "enum": [
+                    "in",
+                    "out"
+                  ],
+                  "type": "string"
+                },
+                "edges": {
+                  "items": {
+                    "properties": {
+                      "block_hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "block_number": {
+                        "description": "Block height on the configured network.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "EvmBlockNumber",
+                        "type": "integer"
+                      },
+                      "depth": {
+                        "description": "Hop in the address traversal.",
+                        "maximum": 8,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "evidence_id": {
+                        "allOf": [
+                          {
+                            "description": "A 32-byte identifier encoded as hexadecimal.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "title": "EvmHash",
+                            "type": "string"
+                          }
+                        ],
+                        "description": "Stable identity of a reported trace across pages, directions and overlapping scopes. Derived from chain, block hash, transaction hash and trace path."
+                      },
+                      "from": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "op": {
+                        "enum": [
+                          "CALL",
+                          "STATICCALL",
+                          "DELEGATECALL",
+                          "CALLCODE",
+                          "CREATE",
+                          "CREATE2",
+                          "SELFDESTRUCT"
+                        ],
+                        "type": "string"
+                      },
+                      "parent_evidence_id": {
+                        "description": "First edge leading to this vertex in the traversal. Null at the root. Hops may come from different transactions.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "recorded_at": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "reverted": {
+                        "description": "True on failure or ancestor rollback. Null if filtered ancestors leave the effective outcome unknown.",
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "selector": {
+                        "pattern": "^0x[a-fA-F0-9]{8}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "source": {
+                        "enum": [
+                          "trace_filter",
+                          "trace_block"
+                        ],
+                        "type": "string"
+                      },
+                      "success": {
+                        "description": "Whether this frame itself succeeded.",
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "description": "Recipient, created contract or SELFDESTRUCT beneficiary. Null on a failed creation.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "trace_address": {
+                        "description": "Zero-based child positions from the transaction root. Empty for the root.",
+                        "items": {
+                          "maximum": 65535,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "maxItems": 1025,
+                        "type": "array"
+                      },
+                      "trace_depth": {
+                        "maximum": 1025,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "tx_hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "tx_index": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "evidence_id",
+                      "block_number",
+                      "block_hash",
+                      "source",
+                      "recorded_at",
+                      "trace_depth",
+                      "parent_evidence_id",
+                      "tx_index",
+                      "tx_hash",
+                      "trace_address",
+                      "depth",
+                      "op",
+                      "from",
+                      "to",
+                      "selector",
+                      "success",
+                      "reverted"
+                    ],
+                    "title": "EvmDemandEdge",
+                    "type": "object"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                "evidence": {
+                  "enum": [
+                    "provider_reported"
+                  ],
+                  "type": "string"
+                },
+                "from_block": {
                   "description": "Block height on the configured network.",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "title": "EvmBlockNumber",
                   "type": "integer"
+                },
+                "next_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "scope": {
+                  "enum": [
+                    "demand"
+                  ],
+                  "type": "string"
+                },
+                "to_block": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "truncated": {
+                  "type": "boolean"
                 }
               },
               "required": [
-                "number",
-                "hash"
+                "chain_id",
+                "address",
+                "scope",
+                "direction",
+                "from_block",
+                "to_block",
+                "complete",
+                "evidence",
+                "cache_coverage",
+                "truncated",
+                "next_cursor",
+                "edges"
               ],
-              "title": "EvmAnchor",
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "at_block": {
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "chain_id": {
-              "description": "Numeric chain ID. Requests must match the configured network.",
-              "example": 31337,
-              "maximum": 9007199254740991,
-              "minimum": 1,
-              "title": "EvmChainId",
-              "type": "integer"
-            },
-            "complete": {
-              "description": "Coverage of the requested graph. Independent of page size.",
-              "type": "boolean"
-            },
-            "direction": {
-              "enum": [
-                "out",
-                "in"
-              ],
-              "type": "string"
-            },
-            "edges": {
-              "items": {
-                "description": "A source contract points to a target in a named role. A null target records a cleared link. The block identifies when the target was reported.\n",
-                "properties": {
-                  "block_hash": {
-                    "description": "A 32-byte identifier encoded as hexadecimal.",
-                    "pattern": "^0x[a-fA-F0-9]{64}$",
-                    "title": "EvmHash",
-                    "type": "string"
-                  },
-                  "block_number": {
-                    "description": "Block height on the configured network.",
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "title": "EvmBlockNumber",
-                    "type": "integer"
-                  },
-                  "end_block": {
-                    "description": "Exclusive end of this relation, null while open.",
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "from": {
-                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
-                    "pattern": "^0x[a-fA-F0-9]{40}$",
-                    "title": "EvmAddress",
-                    "type": "string"
-                  },
-                  "role": {
-                    "type": "string"
-                  },
-                  "sequence": {
-                    "description": "Order within the block including initial declarations.",
-                    "minimum": -1,
-                    "type": "integer"
-                  },
-                  "source": {
-                    "description": "Origin of this edge. Declared edges come from submitted metadata.",
-                    "enum": [
-                      "declared",
-                      "getter",
-                      "event"
-                    ],
-                    "type": "string"
-                  },
-                  "to": {
-                    "description": "An EVM address or null when no address is set.",
-                    "pattern": "^0x[a-fA-F0-9]{40}$",
-                    "title": "EvmOptionalAddress",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "tx_hash": {
-                    "description": "Transaction responsible for the observation, if known.",
-                    "pattern": "^0x[a-fA-F0-9]{64}$",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "version": {
-                    "minimum": 1,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "from",
-                  "to",
-                  "role",
-                  "block_number",
-                  "block_hash",
-                  "source",
-                  "version"
-                ],
-                "title": "EvmEdge",
-                "type": "object"
-              },
-              "maxItems": 500,
-              "type": "array"
-            },
-            "failed": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "indexed_through": {
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "next_cursor": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "revision": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "scope": {
-              "enum": [
-                "registered_roles"
-              ],
-              "type": "string"
-            },
-            "tip": {
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "tracked": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "truncated": {
-              "description": "True when the traversal reached a result bound and data may be omitted.",
-              "type": "boolean"
+              "title": "EvmDemandGraph",
+              "type": "object"
             }
-          },
-          "required": [
-            "chain_id",
-            "address",
-            "direction",
-            "edges",
-            "truncated"
-          ],
-          "title": "EvmGraph",
-          "type": "object"
+          ]
         }
       },
       "security": [
@@ -2283,7 +3037,27 @@
               "type": "boolean"
             },
             "trace_available": {
+              "description": "Verified execution evidence is available even if this response requested only the receipt.",
               "type": "boolean"
+            },
+            "trace_error": {
+              "description": "Diagnostic from the latest failed trace attempt, or null. Present for selected transactions.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trace_state": {
+              "description": "In receipt-only mode, not_requested means that execution tracing is disabled. In selective mode a block-level gap yields unknown. Requests without receipt_only=true return HTTP 409 with trace_not_selected for the receipts-v1 profile or an unselected transaction. Other unverified transactions return HTTP 409 with trace_pending.\n",
+              "enum": [
+                "unknown",
+                "unselected",
+                "pending",
+                "failed",
+                "verified",
+                "not_requested"
+              ],
+              "type": "string"
             },
             "tx_hash": {
               "description": "A 32-byte identifier encoded as hexadecimal.",
@@ -2439,7 +3213,7 @@
               "type": "integer"
             },
             "complete": {
-              "description": "All block transactions from the configured start through tip have been traced.",
+              "description": "All block transactions from the configured start through tip have been traced. Always false in selective or receipt-only mode.",
               "type": "boolean"
             },
             "error": {
@@ -2473,6 +3247,7 @@
               "type": "integer"
             },
             "gap_count": {
+              "description": "Block-level gaps. Failed and pending selected traces are counted separately in selection.",
               "minimum": 0,
               "type": "integer"
             },
@@ -2518,7 +3293,7 @@
               "type": "array"
             },
             "indexed_through": {
-              "description": "Last block in the contiguous indexed range, or null before the first block.",
+              "description": "Last contiguous fully traced block. Null before the first such block and in selective or receipt-only mode.",
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": [
@@ -2537,6 +3312,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "receipt_only": {
+              "description": "The receipts-v1 profile indexes receipts without requesting execution traces. GET /contracts/live-calls reports operator-supplied calls separately.\n",
+              "type": "boolean"
+            },
             "revision": {
               "minimum": 0,
               "type": "integer"
@@ -2547,6 +3326,103 @@
                 "integer",
                 "null"
               ]
+            },
+            "selection": {
+              "allOf": [
+                {
+                  "description": "A transaction is selected once if its top-level recipient, successfully created top-level contract or a receipt log emitter matches a configured address. Other internal interactions may be missed. Each selected transaction is traced as a whole. Counts describe the visible history prefix in coverage responses and the stored queue in metrics.\n",
+                  "properties": {
+                    "addresses": {
+                      "description": "Sorted, normalized addresses bound to this history index.",
+                      "items": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "batch_size": {
+                      "description": "Maximum number of selected transactions to trace per indexing pass.",
+                      "maximum": 128,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "candidates": {
+                      "description": "Total selected transactions, equal to verified plus pending plus failed.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "description": "Selected transactions whose latest trace attempt failed.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "first_unresolved": {
+                      "description": "Earliest block containing a pending or failed transaction, or null if none.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "pending": {
+                      "description": "Selected transactions awaiting their first trace attempt.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retry_after_ms": {
+                      "description": "Unix timestamp in milliseconds until which automatic tracing is paused for this chain when the RPC method is unavailable. Zero indicates no chain-wide pause. Individual retries can still have their own delays.\n",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "verified": {
+                      "description": "Selected transactions with verified execution evidence.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "addresses",
+                    "batch_size",
+                    "candidates",
+                    "verified",
+                    "pending",
+                    "failed",
+                    "first_unresolved",
+                    "retry_after_ms"
+                  ],
+                  "title": "EvmTraceSelection",
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "complete": {
+                      "description": "The selection is verified through the confirmed tip and the source is current.",
+                      "type": "boolean"
+                    },
+                    "through": {
+                      "description": "Last contiguous block with verified receipts and all selected traces verified, or null before the first such block.\n",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "through",
+                    "complete"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "Present only in selective tracing mode. Completion applies solely to the configured selection."
             },
             "source_state": {
               "type": "string"
@@ -2567,13 +3443,13 @@
               "description": "Confirmed block height targeted by this index."
             },
             "transactions": {
-              "description": "Transaction count in the index.",
+              "description": "Number of transactions with verified execution evidence. In selective mode this counts verified candidates.",
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
             },
             "verified_through": {
-              "description": "Last contiguous verified block per layer. Frames and accesses publish atomically.",
+              "description": "Last contiguous verified block per layer. Frames and accesses are null in selective or receipt-only mode.",
               "properties": {
                 "accesses": {
                   "minimum": 0,
@@ -2648,6 +3524,313 @@
         "200": {
           "additionalProperties": true,
           "properties": {
+            "database_readable": {
+              "type": "boolean"
+            },
+            "demand": {
+              "properties": {
+                "frames": {
+                  "description": "Total frames across the cached scopes.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "max_scopes": {
+                  "description": "Configured cache scope limit.",
+                  "maximum": 100000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "only": {
+                  "description": "On-demand mode is enabled.",
+                  "type": "boolean"
+                },
+                "scopes": {
+                  "description": "Number of cached trace scopes.",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "only",
+                "max_scopes",
+                "scopes",
+                "frames"
+              ],
+              "type": "object"
+            },
+            "disk": {
+              "properties": {
+                "db_bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "free_bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "errors": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "events": {
+              "properties": {
+                "age_seconds": {
+                  "description": "Seconds since the indexed block timestamp, clamped to zero. Null before ingestion.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "block_timestamp": {
+                  "description": "Unix timestamp in seconds of the indexed tip, or null before ingestion.",
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "earliest": {
+                  "description": "First retained height or configured start before the first block arrives.",
+                  "type": "integer"
+                },
+                "finalized": {
+                  "description": "Finality floor for this source, or -1 when unknown.",
+                  "type": "integer"
+                },
+                "genesis": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "indexed_through": {
+                  "description": "Last committed height or null before ingestion.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "revision": {
+                  "description": "Increases whenever the worker replaces a previously indexed branch.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "stale": {
+                  "description": "True when no block is available or its age exceeds the larger of 60 seconds and two poll intervals plus 30 seconds.",
+                  "type": "boolean"
+                },
+                "start": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sync": {
+                  "properties": {
+                    "batch_blocks": {
+                      "maximum": 128,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "consecutive_failures": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "failure_code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "keep_blocks": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_failure_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_success_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "phase": {
+                      "enum": [
+                        "pending",
+                        "current",
+                        "catching_up",
+                        "degraded",
+                        "snapshot"
+                      ],
+                      "type": "string"
+                    },
+                    "poll_ms": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "phase",
+                    "poll_ms",
+                    "batch_blocks",
+                    "keep_blocks",
+                    "last_success_ms",
+                    "last_failure_ms",
+                    "failure_code",
+                    "consecutive_failures"
+                  ],
+                  "type": "object"
+                },
+                "tip": {
+                  "description": "Last committed height, initially one below start.",
+                  "type": "integer"
+                },
+                "tip_hash": {
+                  "description": "Upper anchor returned by the event-index status endpoint.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "chain_id",
+                "genesis",
+                "start",
+                "earliest",
+                "tip",
+                "indexed_through",
+                "finalized",
+                "revision",
+                "sync"
+              ],
+              "title": "EvmEventState",
+              "type": "object"
+            },
+            "jobs": {
+              "additionalProperties": true,
+              "properties": {
+                "demand": {
+                  "description": "Demand worker totals. Timestamps use Unix milliseconds and appear as jobs run.",
+                  "properties": {
+                    "calls": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "errors": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_error": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "last_success": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "running_since": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "events": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "providers": {
+                      "description": "Slots used for the last successful event synchronization. Zero is the primary, one the reference and two through five the configured standbys. Counters reset at startup.",
+                      "properties": {
+                        "failures": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "head_retries": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "primary_slot": {
+                          "maximum": 5,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "reference_slot": {
+                          "maximum": 5,
+                          "minimum": 1,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "standbys": {
+                          "maximum": 4,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "switches": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "operations": {
+              "additionalProperties": {
+                "properties": {
+                  "calls": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "errors": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "latency_ms": {
+                    "additionalProperties": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": "Disjoint response-time buckets le_50, le_250, le_1000, le_5000 and gt_5000. Empty buckets can be absent.",
+                    "type": "object"
+                  },
+                  "max_ms": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "ms": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "description": "Per-operation totals since process startup.",
+              "type": "object"
+            },
             "queue": {
               "properties": {
                 "active": {
@@ -2655,6 +3838,66 @@
                   "type": "integer"
                 },
                 "compiling": {
+                  "type": "boolean"
+                },
+                "demand": {
+                  "description": "Process-local demand queue shared by synchronous and asynchronous requests.",
+                  "properties": {
+                    "coalesced": {
+                      "description": "Requests joined to an existing job since startup.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "max_active": {
+                      "description": "Overall outstanding job limit.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "max_per_client": {
+                      "description": "Outstanding job limit shared by keys for the same client.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "outstanding": {
+                      "description": "Queued and running jobs.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "description": "Queue capacity refusals since startup.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retained": {
+                      "description": "Completed jobs available to poll.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retained_bytes": {
+                      "description": "Serialized bytes held for completed pages.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "running": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "event_backlog": {
+                  "description": "Feed reservations beyond the regular admission window. This is not a count of busy threads.",
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "event_outstanding": {
+                  "description": "Admitted feed and change-page reads, including those waiting for a worker.",
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "events_running": {
                   "type": "boolean"
                 },
                 "graph_running": {
@@ -2699,6 +3942,11 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "outstanding": {
+                  "description": "All admitted requests, including the bounded event read queue.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "stalled": {
                   "type": "boolean"
                 }
@@ -2706,8 +3954,341 @@
               "title": "EvmQueue",
               "type": "object"
             },
+            "requests": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rpc": {
+              "additionalProperties": {
+                "properties": {
+                  "bytes": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "cache_hits": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "calls": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "coalesced": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "errors": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "last_error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "last_failure_ms": {
+                    "format": "int64",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "last_success_ms": {
+                    "format": "int64",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "max_ms": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "ms": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "description": "Calls by RPC method. Reference and spare connections prefix method names with control: or event_spare_N: respectively. Timestamps use Unix milliseconds. Unobserved outcomes are null.\n",
+              "type": "object"
+            },
+            "rpc_budget": {
+              "description": "Configured RPC allowances in compute units (CU). Null when metering is disabled. The optional project allowance supplies aggregate counters and methods. Split accounting supplies primary, reference and providers. Both may be present. UTC day and month usage survives restarts. Each dispatch, including retries and failed calls, consumes units. Cache hits and callers sharing one in-flight request incur no extra units. Charges use local prices and may differ from provider invoices.\n",
+              "example": {
+                "daily_cu": 10000,
+                "day": "2026-12-21",
+                "default_cu": 100,
+                "methods": {
+                  "trace_block": {
+                    "calls_day": 2,
+                    "calls_month": 5,
+                    "cost_cu": 20,
+                    "used_day_cu": 40,
+                    "used_month_cu": 100
+                  },
+                  "trace_filter": {
+                    "calls_day": 1,
+                    "calls_month": 3,
+                    "cost_cu": 40,
+                    "used_day_cu": 40,
+                    "used_month_cu": 120
+                  }
+                },
+                "month": "2026-12",
+                "monthly_cu": 200000,
+                "rejected_day": 0,
+                "rejected_month": 0,
+                "used_day_cu": 80,
+                "used_month_cu": 220
+              },
+              "properties": {
+                "daily_cu": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "day": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "default_cu": {
+                  "description": "Fallback unit price for a method without an explicit rate.",
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "methods": {
+                  "additionalProperties": {
+                    "properties": {
+                      "calls_day": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "calls_month": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "cost_cu": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "used_day_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "used_month_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "cost_cu",
+                      "calls_day",
+                      "calls_month",
+                      "used_day_cu",
+                      "used_month_cu"
+                    ],
+                    "type": "object"
+                  },
+                  "description": "Configured and observed RPC methods keyed by method name. Price changes apply to future attempts.",
+                  "type": "object"
+                },
+                "month": {
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                "monthly_cu": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "primary": {
+                  "description": "Account label for the primary RPC.",
+                  "type": "string"
+                },
+                "providers": {
+                  "additionalProperties": {
+                    "description": "Shared provider totals across projects using the ledger. Usage includes reconciliation floors. Active reservations reduce available capacity until the job consumes or releases them.\n",
+                    "properties": {
+                      "alerts": {
+                        "description": "All usage thresholds reached for the current UTC day and month.",
+                        "items": {
+                          "properties": {
+                            "percent": {
+                              "enum": [
+                                50,
+                                75,
+                                100
+                              ],
+                              "type": "integer"
+                            },
+                            "window": {
+                              "enum": [
+                                "day",
+                                "month"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "window",
+                            "percent"
+                          ],
+                          "type": "object"
+                        },
+                        "title": "EvmRpcAlerts",
+                        "type": "array"
+                      },
+                      "calls_day": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "calls_month": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "client_daily_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "client_monthly_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "clients": {
+                        "description": "Metered clients of this project in the current UTC month. Keys may share a quota client.",
+                        "items": {
+                          "properties": {
+                            "alerts": {
+                              "description": "All usage thresholds reached for the current UTC day and month.",
+                              "items": {
+                                "properties": {
+                                  "percent": {
+                                    "enum": [
+                                      50,
+                                      75,
+                                      100
+                                    ],
+                                    "type": "integer"
+                                  },
+                                  "window": {
+                                    "enum": [
+                                      "day",
+                                      "month"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "window",
+                                  "percent"
+                                ],
+                                "type": "object"
+                              },
+                              "title": "EvmRpcAlerts",
+                              "type": "array"
+                            },
+                            "client": {
+                              "description": "Project-qualified client label.",
+                              "type": "string"
+                            },
+                            "rejected_month": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "used_day_cu": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "used_month_cu": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "daily_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "monthly_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "rejected_day": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "rejected_month": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "reserve_cu": {
+                        "description": "Allowance held per newly admitted demand job.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "reserved_cu": {
+                        "description": "Total currently held for active jobs.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "used_day_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "used_month_cu": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "title": "EvmRpcProvider",
+                    "type": "object"
+                  },
+                  "description": "Independent account ledgers keyed by configured provider label.",
+                  "type": "object"
+                },
+                "reference": {
+                  "description": "Account label for the independent reference RPC.",
+                  "type": "string"
+                },
+                "rejected_day": {
+                  "description": "Attempts blocked before dispatch today.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "rejected_month": {
+                  "description": "Attempts blocked before dispatch this month.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "used_day_cu": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "used_month_cu": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "day",
+                "month"
+              ],
+              "title": "EvmRpcBudget",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "rpc_total": {
-              "description": "Cumulative provider and index worker traffic across primary and control connections.",
+              "description": "Cumulative provider and index worker traffic across primary, control and standby connections.",
               "properties": {
                 "bytes": {
                   "minimum": 0,
@@ -2727,6 +4308,189 @@
                 }
               },
               "type": "object"
+            },
+            "status": {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "description": "Request counts keyed by HTTP status code.",
+              "type": "object"
+            },
+            "trace_methods": {
+              "description": "Outcomes of validated trace_block and trace_filter reads in on-demand mode. Timestamps use Unix milliseconds. Outcomes unseen since this process started are null. Readiness adds probe results when the chain check succeeds and trace probes run.\n",
+              "properties": {
+                "trace_block": {
+                  "properties": {
+                    "available": {
+                      "description": "Result of the current readiness probe.",
+                      "type": "boolean"
+                    },
+                    "height": {
+                      "description": "Block tested by the probe.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_error": {
+                      "description": "Latest recorded RPC failure code.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "last_failure_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_success_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "description": "Error code from a failed probe.",
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "title": "EvmTraceMethod",
+                  "type": "object"
+                },
+                "trace_filter": {
+                  "properties": {
+                    "available": {
+                      "description": "Result of the current readiness probe.",
+                      "type": "boolean"
+                    },
+                    "height": {
+                      "description": "Block tested by the probe.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_error": {
+                      "description": "Latest recorded RPC failure code.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "last_failure_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_success_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "description": "Error code from a failed probe.",
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "title": "EvmTraceMethod",
+                  "type": "object"
+                }
+              },
+              "title": "EvmTraceMethods",
+              "type": "object"
+            },
+            "trace_queue": {
+              "allOf": [
+                {
+                  "description": "A transaction is selected once if its top-level recipient, successfully created top-level contract or a receipt log emitter matches a configured address. Other internal interactions may be missed. Each selected transaction is traced as a whole. Counts describe the visible history prefix in coverage responses and the stored queue in metrics.\n",
+                  "properties": {
+                    "addresses": {
+                      "description": "Sorted, normalized addresses bound to this history index.",
+                      "items": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "batch_size": {
+                      "description": "Maximum number of selected transactions to trace per indexing pass.",
+                      "maximum": 128,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "candidates": {
+                      "description": "Total selected transactions, equal to verified plus pending plus failed.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "description": "Selected transactions whose latest trace attempt failed.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "first_unresolved": {
+                      "description": "Earliest block containing a pending or failed transaction, or null if none.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "pending": {
+                      "description": "Selected transactions awaiting their first trace attempt.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retry_after_ms": {
+                      "description": "Unix timestamp in milliseconds until which automatic tracing is paused for this chain when the RPC method is unavailable. Zero indicates no chain-wide pause. Individual retries can still have their own delays.\n",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "verified": {
+                      "description": "Selected transactions with verified execution evidence.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "addresses",
+                    "batch_size",
+                    "candidates",
+                    "verified",
+                    "pending",
+                    "failed",
+                    "first_unresolved",
+                    "retry_after_ms"
+                  ],
+                  "title": "EvmTraceSelection",
+                  "type": "object"
+                }
+              ],
+              "description": "Present in selective mode. Stored queue counts may extend beyond the current RPC tip."
+            },
+            "units": {
+              "description": "API request units charged by the service.",
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "title": "EvmMetrics",
@@ -2794,6 +4558,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "scope": {
+            "enum": [
+              "demand"
+            ],
+            "type": "string"
+          },
           "strict": {
             "default": false,
             "type": "boolean"
@@ -2814,13 +4584,989 @@
       "request_schema": null,
       "response_schemas": {
         "200": {
-          "description": "Indexed activity for an address, including attempts that reverted.",
+          "oneOf": [
+            {
+              "description": "Indexed activity for an address, including attempts that reverted.",
+              "properties": {
+                "address": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
+                  "type": "string"
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "complete": {
+                  "description": "Whether the requested block range is fully indexed. Independent of pagination.",
+                  "type": "boolean"
+                },
+                "coverage": {
+                  "description": "Progress of the shared execution index on this network. Coverage applies only to transactions in the recorded block range. It excludes simulations, private reads and hypothetical future calls.\n",
+                  "example": {
+                    "block_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                    "chain_id": 31337,
+                    "complete": false,
+                    "error": null,
+                    "failed_block": null,
+                    "from_block": 0,
+                    "indexed_through": 9,
+                    "tip": 12,
+                    "transactions": 4,
+                    "verified_through": {
+                      "accesses": 9,
+                      "frames": 9,
+                      "headers": 12,
+                      "receipts": 11
+                    }
+                  },
+                  "properties": {
+                    "block_hash": {
+                      "description": "Hash of indexed_through when available.",
+                      "pattern": "^0x[a-fA-F0-9]{64}$",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "chain_id": {
+                      "description": "Numeric chain ID. Requests must match the configured network.",
+                      "example": 31337,
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "title": "EvmChainId",
+                      "type": "integer"
+                    },
+                    "complete": {
+                      "description": "All block transactions from the configured start through tip have been traced. Always false in selective or receipt-only mode.",
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "description": "Indexing failure diagnostic, or null.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "evidence_source": {
+                      "enum": [
+                        "primary",
+                        "compared"
+                      ],
+                      "type": "string"
+                    },
+                    "failed_block": {
+                      "description": "First blocked height, if an indexing failure occurred.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "from_block": {
+                      "description": "Block height on the configured network.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "title": "EvmBlockNumber",
+                      "type": "integer"
+                    },
+                    "gap_count": {
+                      "description": "Block-level gaps. Failed and pending selected traces are counted separately in selection.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "gaps": {
+                      "items": {
+                        "properties": {
+                          "attempts": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "block_number": {
+                            "description": "Block height on the configured network.",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "title": "EvmBlockNumber",
+                            "type": "integer"
+                          },
+                          "category": {
+                            "enum": [
+                              "temporary",
+                              "limit",
+                              "evidence"
+                            ],
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string"
+                          },
+                          "receipts": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "block_number",
+                          "error",
+                          "attempts",
+                          "category",
+                          "receipts"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 64,
+                      "type": "array"
+                    },
+                    "indexed_through": {
+                      "description": "Last contiguous fully traced block. Null before the first such block and in selective or receipt-only mode.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "oldest_gap_seconds": {
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "receipt_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "receipt_only": {
+                      "description": "The receipts-v1 profile indexes receipts without requesting execution traces. GET /contracts/live-calls reports operator-supplied calls separately.\n",
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "scanned_through": {
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "selection": {
+                      "allOf": [
+                        {
+                          "description": "A transaction is selected once if its top-level recipient, successfully created top-level contract or a receipt log emitter matches a configured address. Other internal interactions may be missed. Each selected transaction is traced as a whole. Counts describe the visible history prefix in coverage responses and the stored queue in metrics.\n",
+                          "properties": {
+                            "addresses": {
+                              "description": "Sorted, normalized addresses bound to this history index.",
+                              "items": {
+                                "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                                "pattern": "^0x[a-fA-F0-9]{40}$",
+                                "title": "EvmAddress",
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "batch_size": {
+                              "description": "Maximum number of selected transactions to trace per indexing pass.",
+                              "maximum": 128,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "candidates": {
+                              "description": "Total selected transactions, equal to verified plus pending plus failed.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "failed": {
+                              "description": "Selected transactions whose latest trace attempt failed.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "first_unresolved": {
+                              "description": "Earliest block containing a pending or failed transaction, or null if none.",
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "pending": {
+                              "description": "Selected transactions awaiting their first trace attempt.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "retry_after_ms": {
+                              "description": "Unix timestamp in milliseconds until which automatic tracing is paused for this chain when the RPC method is unavailable. Zero indicates no chain-wide pause. Individual retries can still have their own delays.\n",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "verified": {
+                              "description": "Selected transactions with verified execution evidence.",
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "addresses",
+                            "batch_size",
+                            "candidates",
+                            "verified",
+                            "pending",
+                            "failed",
+                            "first_unresolved",
+                            "retry_after_ms"
+                          ],
+                          "title": "EvmTraceSelection",
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "complete": {
+                              "description": "The selection is verified through the confirmed tip and the source is current.",
+                              "type": "boolean"
+                            },
+                            "through": {
+                              "description": "Last contiguous block with verified receipts and all selected traces verified, or null before the first such block.\n",
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "through",
+                            "complete"
+                          ],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "Present only in selective tracing mode. Completion applies solely to the configured selection."
+                    },
+                    "source_state": {
+                      "type": "string"
+                    },
+                    "stale": {
+                      "type": "boolean"
+                    },
+                    "tip": {
+                      "allOf": [
+                        {
+                          "description": "Block height on the configured network.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "title": "EvmBlockNumber",
+                          "type": "integer"
+                        }
+                      ],
+                      "description": "Confirmed block height targeted by this index."
+                    },
+                    "transactions": {
+                      "description": "Number of transactions with verified execution evidence. In selective mode this counts verified candidates.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "verified_through": {
+                      "description": "Last contiguous verified block per layer. Frames and accesses are null in selective or receipt-only mode.",
+                      "properties": {
+                        "accesses": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "frames": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "headers": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "receipts": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "headers",
+                        "receipts",
+                        "frames",
+                        "accesses"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "chain_id",
+                    "from_block",
+                    "tip",
+                    "indexed_through",
+                    "block_hash",
+                    "complete",
+                    "transactions",
+                    "failed_block",
+                    "error"
+                  ],
+                  "title": "EvmCoverage",
+                  "type": "object"
+                },
+                "direction": {
+                  "enum": [
+                    "out",
+                    "in"
+                  ],
+                  "type": "string"
+                },
+                "from_block": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "items": {
+                  "items": {
+                    "description": "An observed call or state access with its position in the indexed chain.",
+                    "oneOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "access"
+                          ]
+                        },
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "call"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frame"
+                        ]
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "frame"
+                          ]
+                        },
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "access"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "access"
+                        ]
+                      }
+                    ],
+                    "properties": {
+                      "access": {
+                        "description": "A state or account access observed during execution.",
+                        "properties": {
+                          "from": {
+                            "allOf": [
+                              {
+                                "description": "An EVM address or null when no address is set.",
+                                "pattern": "^0x[a-fA-F0-9]{40}$",
+                                "title": "EvmOptionalAddress",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            ],
+                            "description": "Execution context making the access."
+                          },
+                          "op": {
+                            "description": "Observed EVM operation, for example SLOAD, SSTORE or BALANCE.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "path": {
+                            "description": "Path of the frame accessing the state.",
+                            "items": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "type": "array"
+                          },
+                          "reverted": {
+                            "description": "The enclosing frame or one of its ancestors reverted.",
+                            "type": "boolean"
+                          },
+                          "slot": {
+                            "description": "Storage key, or null for an access without a slot.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "step": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "to": {
+                            "allOf": [
+                              {
+                                "description": "An EVM address or null when no address is set.",
+                                "pattern": "^0x[a-fA-F0-9]{40}$",
+                                "title": "EvmOptionalAddress",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            ],
+                            "description": "Account whose state or code is accessed."
+                          },
+                          "value": {
+                            "description": "Word written by SSTORE or TSTORE if available. Check reverted. A word alone is not proof of a call.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "op",
+                          "from",
+                          "to",
+                          "slot",
+                          "step",
+                          "reverted"
+                        ],
+                        "title": "EvmAccess",
+                        "type": "object"
+                      },
+                      "block_hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "block_number": {
+                        "description": "Block height on the configured network.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "EvmBlockNumber",
+                        "type": "integer"
+                      },
+                      "frame": {
+                        "description": "A root execution or nested EVM call or creation attempt. The caller's context, target and storage context may differ during delegated execution. Addresses can be null when unresolved, for example after a failed creation.\n",
+                        "properties": {
+                          "context": {
+                            "allOf": [
+                              {
+                                "description": "An EVM address or null when no address is set.",
+                                "pattern": "^0x[a-fA-F0-9]{40}$",
+                                "title": "EvmOptionalAddress",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            ],
+                            "description": "Address whose storage is used by this frame."
+                          },
+                          "entered": {
+                            "description": "Whether execution steps were observed in the frame.",
+                            "type": "boolean"
+                          },
+                          "from": {
+                            "allOf": [
+                              {
+                                "description": "An EVM address or null when no address is set.",
+                                "pattern": "^0x[a-fA-F0-9]{40}$",
+                                "title": "EvmOptionalAddress",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            ],
+                            "description": "Initiating account or execution context."
+                          },
+                          "op": {
+                            "description": "TX or CREATE at the root, or an EVM call or creation opcode.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "path": {
+                            "description": "Child positions from the root. The root has an empty path.",
+                            "items": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "type": "array"
+                          },
+                          "reverted": {
+                            "description": "The frame or an ancestor reverted, including any effects of this frame.",
+                            "type": "boolean"
+                          },
+                          "step": {
+                            "description": "Position in the execution trace.",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "success": {
+                            "description": "Local success before considering ancestor failures.",
+                            "type": "boolean"
+                          },
+                          "to": {
+                            "allOf": [
+                              {
+                                "description": "An EVM address or null when no address is set.",
+                                "pattern": "^0x[a-fA-F0-9]{40}$",
+                                "title": "EvmOptionalAddress",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            ],
+                            "description": "Target code address or created address."
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "op",
+                          "from",
+                          "to",
+                          "context",
+                          "entered",
+                          "success",
+                          "reverted",
+                          "step"
+                        ],
+                        "title": "EvmFrame",
+                        "type": "object"
+                      },
+                      "kind": {
+                        "enum": [
+                          "call",
+                          "access"
+                        ],
+                        "type": "string"
+                      },
+                      "tx_hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "tx_index": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "tx_hash",
+                      "block_number",
+                      "block_hash",
+                      "tx_index",
+                      "kind"
+                    ],
+                    "title": "EvmObservation",
+                    "type": "object"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "kind": {
+                  "enum": [
+                    "call",
+                    "access",
+                    "all"
+                  ],
+                  "type": "string"
+                },
+                "next_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "to_block": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "total": {
+                  "description": "Number of matching records in the indexed part of this range.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "truncated": {
+                  "description": "Whether more results are available after this page.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "chain_id",
+                "address",
+                "direction",
+                "kind",
+                "from_block",
+                "to_block",
+                "coverage",
+                "complete",
+                "total",
+                "truncated",
+                "items"
+              ],
+              "title": "EvmObservations",
+              "type": "object"
+            },
+            {
+              "description": "Offline view of the project's retained on-demand reports. Includes failed attempts. Overlapping reports for the same trace path are returned once. Traversal follows reported addresses. It cannot establish authorship or causality between transactions.\n",
+              "properties": {
+                "address": {
+                  "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                  "pattern": "^0x[a-fA-F0-9]{40}$",
+                  "title": "EvmAddress",
+                  "type": "string"
+                },
+                "cache_coverage": {
+                  "description": "Blocks explicitly cached for this root and direction, including full block reports. Incidental matches from another address can exist even with none. Covered refers to requested intervals only. Neither completeness nor freshness is guaranteed.\n",
+                  "enum": [
+                    "none",
+                    "partial",
+                    "covered"
+                  ],
+                  "type": "string"
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "complete": {
+                  "enum": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "direction": {
+                  "enum": [
+                    "in",
+                    "out"
+                  ],
+                  "type": "string"
+                },
+                "evidence": {
+                  "enum": [
+                    "provider_reported"
+                  ],
+                  "type": "string"
+                },
+                "from_block": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "items": {
+                  "items": {
+                    "properties": {
+                      "depth": {
+                        "maximum": 1025,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "evidence_id": {
+                        "allOf": [
+                          {
+                            "description": "A 32-byte identifier encoded as hexadecimal.",
+                            "pattern": "^0x[a-fA-F0-9]{64}$",
+                            "title": "EvmHash",
+                            "type": "string"
+                          }
+                        ],
+                        "description": "Stable identity of a reported trace across pages, directions and overlapping scopes. Derived from chain, block hash, transaction hash and trace path."
+                      },
+                      "from": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "height": {
+                        "description": "Block height on the configured network.",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "EvmBlockNumber",
+                        "type": "integer"
+                      },
+                      "op": {
+                        "enum": [
+                          "CALL",
+                          "STATICCALL",
+                          "DELEGATECALL",
+                          "CALLCODE",
+                          "CREATE",
+                          "CREATE2",
+                          "SELFDESTRUCT"
+                        ],
+                        "type": "string"
+                      },
+                      "recorded_at": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "reverted": {
+                        "description": "True on failure or ancestor rollback. Null if filtered ancestors leave the effective outcome unknown.",
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "selector": {
+                        "pattern": "^0x[a-fA-F0-9]{8}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "source": {
+                        "enum": [
+                          "trace_filter",
+                          "trace_block"
+                        ],
+                        "type": "string"
+                      },
+                      "success": {
+                        "description": "Whether this frame itself succeeded.",
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "description": "Recipient, created contract or SELFDESTRUCT beneficiary. Null on a failed creation.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "trace_address": {
+                        "description": "Zero-based child positions from the transaction root. Empty for the root.",
+                        "items": {
+                          "maximum": 65535,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "maxItems": 1025,
+                        "type": "array"
+                      },
+                      "tx_hash": {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      },
+                      "tx_index": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "evidence_id",
+                      "height",
+                      "hash",
+                      "tx_index",
+                      "tx_hash",
+                      "trace_address",
+                      "depth",
+                      "op",
+                      "from",
+                      "to",
+                      "selector",
+                      "success",
+                      "reverted"
+                    ],
+                    "title": "EvmDemandFrame",
+                    "type": "object"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "kind": {
+                  "enum": [
+                    "call"
+                  ],
+                  "type": "string"
+                },
+                "next_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "scope": {
+                  "enum": [
+                    "demand"
+                  ],
+                  "type": "string"
+                },
+                "to_block": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "chain_id",
+                "address",
+                "scope",
+                "direction",
+                "from_block",
+                "to_block",
+                "complete",
+                "evidence",
+                "cache_coverage",
+                "truncated",
+                "next_cursor",
+                "items"
+              ],
+              "title": "EvmDemandObservations",
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
+    "GET_contractReady": {
+      "method": "GET",
+      "path": "/contracts/ready",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": null,
+      "response_schemas": {
+        "200": {
           "properties": {
-            "address": {
-              "description": "EVM account or contract address. Use lowercase or a valid checksum.",
-              "pattern": "^0x[a-fA-F0-9]{40}$",
-              "title": "EvmAddress",
-              "type": "string"
+            "alerts": {
+              "description": "Examples include trace_block_unavailable, trace_filter_unavailable, database_unavailable, recovery_blocked, disk_low, events_incomplete, selected_trace_pending and selected_trace_failed. Continuous event indexing reports events_incomplete when stale, pending, catching up or degraded.\n",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "capabilities": {
+              "additionalProperties": true,
+              "properties": {
+                "analysis": {
+                  "description": "Verified RPC execution analysis is available. False under receipts-v1.",
+                  "type": "boolean"
+                },
+                "compile": {
+                  "type": "boolean"
+                },
+                "demand": {
+                  "description": "A writable store and RPC budget are configured for POST /demand. In on-demand mode a failed trace probe disables this readiness flag. Quota and method checks still apply to each request.\n",
+                  "type": "boolean"
+                },
+                "live_calls": {
+                  "description": "The operator-reported Geth call index is available independently of RPC tracing.",
+                  "type": "boolean"
+                },
+                "read": {
+                  "type": "boolean"
+                },
+                "relay": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "catalogue_anchor": {
+              "description": "Confirmed block used to verify this local view, or null until pinned.",
+              "properties": {
+                "hash": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "number": {
+                  "description": "Block height on the configured network.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "title": "EvmBlockNumber",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "number",
+                "hash"
+              ],
+              "title": "EvmAnchor",
+              "type": [
+                "object",
+                "null"
+              ]
             },
             "chain_id": {
               "description": "Numeric chain ID. Requests must match the configured network.",
@@ -2830,11 +5576,176 @@
               "title": "EvmChainId",
               "type": "integer"
             },
-            "complete": {
-              "description": "Whether the requested block range is fully indexed. Independent of pagination.",
+            "chain_verified": {
+              "description": "The configured chain checks succeeded.",
               "type": "boolean"
             },
-            "coverage": {
+            "confirmations": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "control_node": {
+              "description": "An independent reference RPC is configured.",
+              "type": "boolean"
+            },
+            "database_readable": {
+              "description": "The readiness query could read the local project.",
+              "type": "boolean"
+            },
+            "event_only": {
+              "description": "Dedicated event feed with no execution-history worker.",
+              "type": "boolean"
+            },
+            "events": {
+              "properties": {
+                "age_seconds": {
+                  "description": "Seconds since the indexed block timestamp, clamped to zero. Null before ingestion.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "block_timestamp": {
+                  "description": "Unix timestamp in seconds of the indexed tip, or null before ingestion.",
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "chain_id": {
+                  "description": "Numeric chain ID. Requests must match the configured network.",
+                  "example": 31337,
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "title": "EvmChainId",
+                  "type": "integer"
+                },
+                "earliest": {
+                  "description": "First retained height or configured start before the first block arrives.",
+                  "type": "integer"
+                },
+                "finalized": {
+                  "description": "Finality floor for this source, or -1 when unknown.",
+                  "type": "integer"
+                },
+                "genesis": {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                },
+                "indexed_through": {
+                  "description": "Last committed height or null before ingestion.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "revision": {
+                  "description": "Increases whenever the worker replaces a previously indexed branch.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "stale": {
+                  "description": "True when no block is available or its age exceeds the larger of 60 seconds and two poll intervals plus 30 seconds.",
+                  "type": "boolean"
+                },
+                "start": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sync": {
+                  "properties": {
+                    "batch_blocks": {
+                      "maximum": 128,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "consecutive_failures": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "failure_code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "keep_blocks": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_failure_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_success_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "phase": {
+                      "enum": [
+                        "pending",
+                        "current",
+                        "catching_up",
+                        "degraded",
+                        "snapshot"
+                      ],
+                      "type": "string"
+                    },
+                    "poll_ms": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "phase",
+                    "poll_ms",
+                    "batch_blocks",
+                    "keep_blocks",
+                    "last_success_ms",
+                    "last_failure_ms",
+                    "failure_code",
+                    "consecutive_failures"
+                  ],
+                  "type": "object"
+                },
+                "tip": {
+                  "description": "Last committed height, initially one below start.",
+                  "type": "integer"
+                },
+                "tip_hash": {
+                  "description": "Upper anchor returned by the event-index status endpoint.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "chain_id",
+                "genesis",
+                "start",
+                "earliest",
+                "tip",
+                "indexed_through",
+                "finalized",
+                "revision",
+                "sync"
+              ],
+              "title": "EvmEventState",
+              "type": "object"
+            },
+            "index": {
               "description": "Progress of the shared execution index on this network. Coverage applies only to transactions in the recorded block range. It excludes simulations, private reads and hypothetical future calls.\n",
               "example": {
                 "block_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2871,7 +5782,7 @@
                   "type": "integer"
                 },
                 "complete": {
-                  "description": "All block transactions from the configured start through tip have been traced.",
+                  "description": "All block transactions from the configured start through tip have been traced. Always false in selective or receipt-only mode.",
                   "type": "boolean"
                 },
                 "error": {
@@ -2905,6 +5816,7 @@
                   "type": "integer"
                 },
                 "gap_count": {
+                  "description": "Block-level gaps. Failed and pending selected traces are counted separately in selection.",
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -2950,7 +5862,7 @@
                   "type": "array"
                 },
                 "indexed_through": {
-                  "description": "Last block in the contiguous indexed range, or null before the first block.",
+                  "description": "Last contiguous fully traced block. Null before the first such block and in selective or receipt-only mode.",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": [
@@ -2969,6 +5881,10 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "receipt_only": {
+                  "description": "The receipts-v1 profile indexes receipts without requesting execution traces. GET /contracts/live-calls reports operator-supplied calls separately.\n",
+                  "type": "boolean"
+                },
                 "revision": {
                   "minimum": 0,
                   "type": "integer"
@@ -2979,6 +5895,103 @@
                     "integer",
                     "null"
                   ]
+                },
+                "selection": {
+                  "allOf": [
+                    {
+                      "description": "A transaction is selected once if its top-level recipient, successfully created top-level contract or a receipt log emitter matches a configured address. Other internal interactions may be missed. Each selected transaction is traced as a whole. Counts describe the visible history prefix in coverage responses and the stored queue in metrics.\n",
+                      "properties": {
+                        "addresses": {
+                          "description": "Sorted, normalized addresses bound to this history index.",
+                          "items": {
+                            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                            "pattern": "^0x[a-fA-F0-9]{40}$",
+                            "title": "EvmAddress",
+                            "type": "string"
+                          },
+                          "maxItems": 256,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "batch_size": {
+                          "description": "Maximum number of selected transactions to trace per indexing pass.",
+                          "maximum": 128,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "candidates": {
+                          "description": "Total selected transactions, equal to verified plus pending plus failed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "description": "Selected transactions whose latest trace attempt failed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "first_unresolved": {
+                          "description": "Earliest block containing a pending or failed transaction, or null if none.",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "pending": {
+                          "description": "Selected transactions awaiting their first trace attempt.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "retry_after_ms": {
+                          "description": "Unix timestamp in milliseconds until which automatic tracing is paused for this chain when the RPC method is unavailable. Zero indicates no chain-wide pause. Individual retries can still have their own delays.\n",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "verified": {
+                          "description": "Selected transactions with verified execution evidence.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "addresses",
+                        "batch_size",
+                        "candidates",
+                        "verified",
+                        "pending",
+                        "failed",
+                        "first_unresolved",
+                        "retry_after_ms"
+                      ],
+                      "title": "EvmTraceSelection",
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "complete": {
+                          "description": "The selection is verified through the confirmed tip and the source is current.",
+                          "type": "boolean"
+                        },
+                        "through": {
+                          "description": "Last contiguous block with verified receipts and all selected traces verified, or null before the first such block.\n",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "through",
+                        "complete"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "Present only in selective tracing mode. Completion applies solely to the configured selection."
                 },
                 "source_state": {
                   "type": "string"
@@ -2999,13 +6012,13 @@
                   "description": "Confirmed block height targeted by this index."
                 },
                 "transactions": {
-                  "description": "Transaction count in the index.",
+                  "description": "Number of transactions with verified execution evidence. In selective mode this counts verified candidates.",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": "integer"
                 },
                 "verified_through": {
-                  "description": "Last contiguous verified block per layer. Frames and accesses publish atomically.",
+                  "description": "Last contiguous verified block per layer. Frames and accesses are null in selective or receipt-only mode.",
                   "properties": {
                     "accesses": {
                       "minimum": 0,
@@ -3059,390 +6072,17 @@
               "title": "EvmCoverage",
               "type": "object"
             },
-            "direction": {
-              "enum": [
-                "out",
-                "in"
-              ],
-              "type": "string"
-            },
-            "from_block": {
-              "description": "Block height on the configured network.",
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "title": "EvmBlockNumber",
-              "type": "integer"
-            },
-            "items": {
-              "items": {
-                "description": "An observed call or state access with its position in the indexed chain.",
-                "oneOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "access"
-                      ]
-                    },
-                    "properties": {
-                      "kind": {
-                        "enum": [
-                          "call"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "frame"
-                    ]
-                  },
-                  {
-                    "not": {
-                      "required": [
-                        "frame"
-                      ]
-                    },
-                    "properties": {
-                      "kind": {
-                        "enum": [
-                          "access"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "access"
-                    ]
-                  }
-                ],
-                "properties": {
-                  "access": {
-                    "description": "A state or account access observed during execution.",
-                    "properties": {
-                      "from": {
-                        "allOf": [
-                          {
-                            "description": "An EVM address or null when no address is set.",
-                            "pattern": "^0x[a-fA-F0-9]{40}$",
-                            "title": "EvmOptionalAddress",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        ],
-                        "description": "Execution context making the access."
-                      },
-                      "op": {
-                        "description": "Observed EVM operation, for example SLOAD, SSTORE or BALANCE.",
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "path": {
-                        "description": "Path of the frame accessing the state.",
-                        "items": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
-                        "type": "array"
-                      },
-                      "reverted": {
-                        "description": "The enclosing frame or one of its ancestors reverted.",
-                        "type": "boolean"
-                      },
-                      "slot": {
-                        "description": "Storage key, or null for an access without a slot.",
-                        "pattern": "^0x[a-fA-F0-9]{64}$",
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "step": {
-                        "maximum": 9007199254740991,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
-                      "to": {
-                        "allOf": [
-                          {
-                            "description": "An EVM address or null when no address is set.",
-                            "pattern": "^0x[a-fA-F0-9]{40}$",
-                            "title": "EvmOptionalAddress",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        ],
-                        "description": "Account whose state or code is accessed."
-                      },
-                      "value": {
-                        "description": "Word written by SSTORE or TSTORE if available. Check reverted. A word alone is not proof of a call.",
-                        "pattern": "^0x[a-fA-F0-9]{64}$",
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "path",
-                      "op",
-                      "from",
-                      "to",
-                      "slot",
-                      "step",
-                      "reverted"
-                    ],
-                    "title": "EvmAccess",
-                    "type": "object"
-                  },
-                  "block_hash": {
-                    "description": "A 32-byte identifier encoded as hexadecimal.",
-                    "pattern": "^0x[a-fA-F0-9]{64}$",
-                    "title": "EvmHash",
-                    "type": "string"
-                  },
-                  "block_number": {
-                    "description": "Block height on the configured network.",
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "title": "EvmBlockNumber",
-                    "type": "integer"
-                  },
-                  "frame": {
-                    "description": "A root execution or nested EVM call or creation attempt. The caller's context, target and storage context may differ during delegated execution. Addresses can be null when unresolved, for example after a failed creation.\n",
-                    "properties": {
-                      "context": {
-                        "allOf": [
-                          {
-                            "description": "An EVM address or null when no address is set.",
-                            "pattern": "^0x[a-fA-F0-9]{40}$",
-                            "title": "EvmOptionalAddress",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        ],
-                        "description": "Address whose storage is used by this frame."
-                      },
-                      "entered": {
-                        "description": "Whether execution steps were observed in the frame.",
-                        "type": "boolean"
-                      },
-                      "from": {
-                        "allOf": [
-                          {
-                            "description": "An EVM address or null when no address is set.",
-                            "pattern": "^0x[a-fA-F0-9]{40}$",
-                            "title": "EvmOptionalAddress",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        ],
-                        "description": "Initiating account or execution context."
-                      },
-                      "op": {
-                        "description": "TX or CREATE at the root, or an EVM call or creation opcode.",
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "path": {
-                        "description": "Child positions from the root. The root has an empty path.",
-                        "items": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
-                        "type": "array"
-                      },
-                      "reverted": {
-                        "description": "The frame or an ancestor reverted, including any effects of this frame.",
-                        "type": "boolean"
-                      },
-                      "step": {
-                        "description": "Position in the execution trace.",
-                        "maximum": 9007199254740991,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
-                      "success": {
-                        "description": "Local success before considering ancestor failures.",
-                        "type": "boolean"
-                      },
-                      "to": {
-                        "allOf": [
-                          {
-                            "description": "An EVM address or null when no address is set.",
-                            "pattern": "^0x[a-fA-F0-9]{40}$",
-                            "title": "EvmOptionalAddress",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        ],
-                        "description": "Target code address or created address."
-                      }
-                    },
-                    "required": [
-                      "path",
-                      "op",
-                      "from",
-                      "to",
-                      "context",
-                      "entered",
-                      "success",
-                      "reverted",
-                      "step"
-                    ],
-                    "title": "EvmFrame",
-                    "type": "object"
-                  },
-                  "kind": {
-                    "enum": [
-                      "call",
-                      "access"
-                    ],
-                    "type": "string"
-                  },
-                  "tx_hash": {
-                    "description": "A 32-byte identifier encoded as hexadecimal.",
-                    "pattern": "^0x[a-fA-F0-9]{64}$",
-                    "title": "EvmHash",
-                    "type": "string"
-                  },
-                  "tx_index": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "tx_hash",
-                  "block_number",
-                  "block_hash",
-                  "tx_index",
-                  "kind"
-                ],
-                "title": "EvmObservation",
-                "type": "object"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            "kind": {
-              "enum": [
-                "call",
-                "access",
-                "all"
-              ],
-              "type": "string"
-            },
-            "next_cursor": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "to_block": {
-              "description": "Block height on the configured network.",
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "title": "EvmBlockNumber",
-              "type": "integer"
-            },
-            "total": {
-              "description": "Number of matching records in the indexed part of this range.",
-              "maximum": 9007199254740991,
+            "lag": {
+              "description": "Blocks behind the confirmed tip for contiguous receipt coverage in selective or receipt-only mode, or contiguous trace coverage in full mode. The count starts at the configured first block if no such coverage exists.\n",
               "minimum": 0,
               "type": "integer"
             },
-            "truncated": {
-              "description": "Whether more results are available after this page.",
+            "on_demand": {
+              "description": "Automatic history and event polling is disabled. Readiness in this mode does not imply live coverage or a complete execution history.\n",
               "type": "boolean"
-            }
-          },
-          "required": [
-            "chain_id",
-            "address",
-            "direction",
-            "kind",
-            "from_block",
-            "to_block",
-            "coverage",
-            "complete",
-            "total",
-            "truncated",
-            "items"
-          ],
-          "title": "EvmObservations",
-          "type": "object"
-        }
-      },
-      "security": [
-        {
-          "ContractsKey": []
-        }
-      ]
-    },
-    "GET_contractReady": {
-      "method": "GET",
-      "path": "/contracts/ready",
-      "query_schema": {
-        "additionalProperties": false,
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "request_schema": null,
-      "response_schemas": {
-        "200": {
-          "properties": {
-            "capabilities": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "catalogue_anchor": {
-              "description": "Confirmed block used to verify this local view, or null until pinned.",
-              "properties": {
-                "hash": {
-                  "description": "A 32-byte identifier encoded as hexadecimal.",
-                  "pattern": "^0x[a-fA-F0-9]{64}$",
-                  "title": "EvmHash",
-                  "type": "string"
-                },
-                "number": {
-                  "description": "Block height on the configured network.",
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
-                  "title": "EvmBlockNumber",
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "number",
-                "hash"
-              ],
-              "title": "EvmAnchor",
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "chain_id": {
-              "description": "Numeric chain ID. Requests must match the configured network.",
-              "example": 31337,
-              "maximum": 9007199254740991,
-              "minimum": 1,
-              "title": "EvmChainId",
-              "type": "integer"
             },
             "probes": {
+              "description": "Execution analysis probes are null under receipts-v1. See trace_methods for separate demand probes.",
               "properties": {
                 "historical_call": {
                   "type": "boolean"
@@ -3459,6 +6099,10 @@
                 "null"
               ]
             },
+            "profile": {
+              "description": "Active execution profile. The receipts-v1 profile skips execution analysis probes.",
+              "type": "string"
+            },
             "project": {
               "type": "string"
             },
@@ -3469,6 +6113,66 @@
                   "type": "integer"
                 },
                 "compiling": {
+                  "type": "boolean"
+                },
+                "demand": {
+                  "description": "Process-local demand queue shared by synchronous and asynchronous requests.",
+                  "properties": {
+                    "coalesced": {
+                      "description": "Requests joined to an existing job since startup.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "max_active": {
+                      "description": "Overall outstanding job limit.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "max_per_client": {
+                      "description": "Outstanding job limit shared by keys for the same client.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "outstanding": {
+                      "description": "Queued and running jobs.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "description": "Queue capacity refusals since startup.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retained": {
+                      "description": "Completed jobs available to poll.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retained_bytes": {
+                      "description": "Serialized bytes held for completed pages.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "running": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "event_backlog": {
+                  "description": "Feed reservations beyond the regular admission window. This is not a count of busy threads.",
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "event_outstanding": {
+                  "description": "Admitted feed and change-page reads, including those waiting for a worker.",
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "events_running": {
                   "type": "boolean"
                 },
                 "graph_running": {
@@ -3513,6 +6217,11 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "outstanding": {
+                  "description": "All admitted requests, including the bounded event read queue.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "stalled": {
                   "type": "boolean"
                 }
@@ -3521,7 +6230,118 @@
               "type": "object"
             },
             "ready": {
+              "description": "Pending or failed selected traces prevent readiness even when the event feed is current.",
               "type": "boolean"
+            },
+            "reason": {
+              "description": "Failure code. Early failures may omit alerts and probe details.",
+              "type": "string"
+            },
+            "retry_after_seconds": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "tip": {
+              "description": "Confirmed height returned by chain verification.",
+              "type": "integer"
+            },
+            "trace_methods": {
+              "description": "Outcomes of validated trace_block and trace_filter reads in on-demand mode. Timestamps use Unix milliseconds. Outcomes unseen since this process started are null. Readiness adds probe results when the chain check succeeds and trace probes run.\n",
+              "properties": {
+                "trace_block": {
+                  "properties": {
+                    "available": {
+                      "description": "Result of the current readiness probe.",
+                      "type": "boolean"
+                    },
+                    "height": {
+                      "description": "Block tested by the probe.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_error": {
+                      "description": "Latest recorded RPC failure code.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "last_failure_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_success_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "description": "Error code from a failed probe.",
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "title": "EvmTraceMethod",
+                  "type": "object"
+                },
+                "trace_filter": {
+                  "properties": {
+                    "available": {
+                      "description": "Result of the current readiness probe.",
+                      "type": "boolean"
+                    },
+                    "height": {
+                      "description": "Block tested by the probe.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "last_error": {
+                      "description": "Latest recorded RPC failure code.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "last_failure_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_success_ms": {
+                      "format": "int64",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "description": "Error code from a failed probe.",
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "title": "EvmTraceMethod",
+                  "type": "object"
+                }
+              },
+              "title": "EvmTraceMethods",
+              "type": "object"
+            },
+            "version": {
+              "type": "string"
             },
             "watch": {
               "description": "Last synchronization target and current status of the dependency watcher.",
@@ -5367,6 +8187,498 @@
         }
       ]
     },
+    "POST_contractDemand": {
+      "method": "POST",
+      "path": "/contracts/demand",
+      "query_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "request_schema": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "required": [
+                  "address"
+                ]
+              },
+              {
+                "not": {
+                  "required": [
+                    "direction"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "anyOf": [
+              {
+                "not": {
+                  "required": [
+                    "method"
+                  ]
+                }
+              },
+              {
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "trace_filter"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "method",
+                  "address"
+                ]
+              },
+              {
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "trace_block"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "method"
+                ]
+              }
+            ]
+          }
+        ],
+        "description": "Pick one confirmed height or an inclusive from_block and to_block range of up to 2048 blocks with an address. At most 64 blocks in a range may yield matches. For additional pages use GET with the same scope and the returned cursor.\n",
+        "example": {
+          "address": "0x1111111111111111111111111111111111111111",
+          "chain_id": 1,
+          "direction": "in",
+          "from_block": 22000000,
+          "limit": 50,
+          "method": "trace_filter",
+          "to_block": 22000015
+        },
+        "oneOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "from_block"
+                  ]
+                },
+                {
+                  "required": [
+                    "to_block"
+                  ]
+                }
+              ]
+            },
+            "required": [
+              "height"
+            ]
+          },
+          {
+            "not": {
+              "required": [
+                "height"
+              ]
+            },
+            "required": [
+              "from_block",
+              "to_block",
+              "address"
+            ]
+          }
+        ],
+        "properties": {
+          "address": {
+            "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+            "pattern": "^0x[a-fA-F0-9]{40}$",
+            "title": "EvmAddress",
+            "type": "string"
+          },
+          "async": {
+            "description": "True returns a job ID on acceptance. False waits for the checked page or error. If omitted, the server waits up to 20 seconds before returning a 202 with a job ID.\n",
+            "type": "boolean"
+          },
+          "chain_id": {
+            "description": "Numeric chain ID. Requests must match the configured network.",
+            "example": 31337,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "EvmChainId",
+            "type": "integer"
+          },
+          "direction": {
+            "description": "Defaults to in for the recipient. Use out for the sender.",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "type": "string"
+          },
+          "from_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "height": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 100,
+            "description": "API page size. Provider fetches cover the requested scope independently.",
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "method": {
+            "description": "trace_block requires exactly one height, including equal interval bounds. trace_filter requires an address. If omitted, the server uses the newest matching cached report. When fetching it uses trace_filter with an address and trace_block otherwise.\n",
+            "enum": [
+              "trace_block",
+              "trace_filter"
+            ],
+            "type": "string"
+          },
+          "refresh": {
+            "default": false,
+            "description": "Fetch new traces even when a cached result matches the checked anchor.",
+            "type": "boolean"
+          },
+          "to_block": {
+            "description": "Block height on the configured network.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "EvmBlockNumber",
+            "type": "integer"
+          },
+          "tx_hash": {
+            "allOf": [
+              {
+                "description": "A 32-byte identifier encoded as hexadecimal.",
+                "pattern": "^0x[a-fA-F0-9]{64}$",
+                "title": "EvmHash",
+                "type": "string"
+              }
+            ],
+            "description": "Filter the local result set by transaction hash."
+          }
+        },
+        "required": [
+          "chain_id"
+        ],
+        "title": "EvmDemandRequest",
+        "type": "object"
+      },
+      "response_schemas": {
+        "200": {
+          "example": {
+            "anchor_hash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "cache_hit": false,
+            "chain_id": 1,
+            "checked": true,
+            "complete": false,
+            "evidence": "provider_reported",
+            "from_block": 22000000,
+            "items": [
+              {
+                "depth": 1,
+                "evidence_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "from": "0x2222222222222222222222222222222222222222",
+                "hash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "height": 22000002,
+                "op": "CALL",
+                "reverted": null,
+                "selector": "0x12345678",
+                "success": true,
+                "to": "0x1111111111111111111111111111111111111111",
+                "trace_address": [
+                  0
+                ],
+                "tx_hash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "tx_index": 3
+              }
+            ],
+            "next_cursor": null,
+            "recorded_at": 1797883200,
+            "source": "trace_filter",
+            "to_block": 22000015
+          },
+          "properties": {
+            "anchor_hash": {
+              "allOf": [
+                {
+                  "description": "A 32-byte identifier encoded as hexadecimal.",
+                  "pattern": "^0x[a-fA-F0-9]{64}$",
+                  "title": "EvmHash",
+                  "type": "string"
+                }
+              ],
+              "description": "Hash of the block at the upper end of the requested interval."
+            },
+            "cache_hit": {
+              "description": "Frames came from a previously stored result. A POST may still have spent units validating the anchor.",
+              "type": "boolean"
+            },
+            "chain_id": {
+              "description": "Numeric chain ID. Requests must match the configured network.",
+              "example": 31337,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "EvmChainId",
+              "type": "integer"
+            },
+            "checked": {
+              "description": "True for a page checked by a POST job, including a result retrieved by job_id. False for GET by scope.",
+              "type": "boolean"
+            },
+            "complete": {
+              "description": "Provider reports do not establish exhaustive coverage. An empty page cannot prove absence of use.",
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "evidence": {
+              "enum": [
+                "provider_reported"
+              ],
+              "type": "string"
+            },
+            "from_block": {
+              "description": "Block height on the configured network.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "EvmBlockNumber",
+              "type": "integer"
+            },
+            "items": {
+              "items": {
+                "properties": {
+                  "depth": {
+                    "maximum": 1025,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "evidence_id": {
+                    "allOf": [
+                      {
+                        "description": "A 32-byte identifier encoded as hexadecimal.",
+                        "pattern": "^0x[a-fA-F0-9]{64}$",
+                        "title": "EvmHash",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Stable identity of a reported trace across pages, directions and overlapping scopes. Derived from chain, block hash, transaction hash and trace path."
+                  },
+                  "from": {
+                    "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "title": "EvmAddress",
+                    "type": "string"
+                  },
+                  "hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "height": {
+                    "description": "Block height on the configured network.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "title": "EvmBlockNumber",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "enum": [
+                      "CALL",
+                      "STATICCALL",
+                      "DELEGATECALL",
+                      "CALLCODE",
+                      "CREATE",
+                      "CREATE2",
+                      "SELFDESTRUCT"
+                    ],
+                    "type": "string"
+                  },
+                  "recorded_at": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "reverted": {
+                    "description": "True on failure or ancestor rollback. Null if filtered ancestors leave the effective outcome unknown.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "selector": {
+                    "pattern": "^0x[a-fA-F0-9]{8}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "enum": [
+                      "trace_filter",
+                      "trace_block"
+                    ],
+                    "type": "string"
+                  },
+                  "success": {
+                    "description": "Whether this frame itself succeeded.",
+                    "type": "boolean"
+                  },
+                  "to": {
+                    "description": "Recipient, created contract or SELFDESTRUCT beneficiary. Null on a failed creation.",
+                    "pattern": "^0x[a-fA-F0-9]{40}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "trace_address": {
+                    "description": "Zero-based child positions from the transaction root. Empty for the root.",
+                    "items": {
+                      "maximum": 65535,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "maxItems": 1025,
+                    "type": "array"
+                  },
+                  "tx_hash": {
+                    "description": "A 32-byte identifier encoded as hexadecimal.",
+                    "pattern": "^0x[a-fA-F0-9]{64}$",
+                    "title": "EvmHash",
+                    "type": "string"
+                  },
+                  "tx_index": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "evidence_id",
+                  "height",
+                  "hash",
+                  "tx_index",
+                  "tx_hash",
+                  "trace_address",
+                  "depth",
+                  "op",
+                  "from",
+                  "to",
+                  "selector",
+                  "success",
+                  "reverted"
+                ],
+                "title": "EvmDemandFrame",
+                "type": "object"
+              },
+              "maxItems": 500,
+              "type": "array"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next local GET page. Null ends pagination.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recorded_at": {
+              "description": "Unix time in seconds when this result was recorded.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source": {
+              "enum": [
+                "trace_filter",
+                "trace_block"
+              ],
+              "type": "string"
+            },
+            "to_block": {
+              "description": "Block height on the configured network.",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "EvmBlockNumber",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "chain_id",
+            "from_block",
+            "to_block",
+            "source",
+            "anchor_hash",
+            "cache_hit",
+            "checked",
+            "recorded_at",
+            "complete",
+            "evidence",
+            "items",
+            "next_cursor"
+          ],
+          "title": "EvmDemandPage",
+          "type": "object"
+        },
+        "202": {
+          "example": {
+            "job_id": "ZW1hbG9jYWxqb2JpZDEyMzQ1",
+            "retry_after_seconds": 1,
+            "state": "queued"
+          },
+          "properties": {
+            "job_id": {
+              "description": "Opaque handle for this process and the submitting credential.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "retry_after_seconds": {
+              "description": "Wait at least this many seconds before polling. Also sent in Retry-After.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "state": {
+              "enum": [
+                "queued",
+                "running"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "job_id",
+            "state",
+            "retry_after_seconds"
+          ],
+          "title": "EvmDemandPending",
+          "type": "object"
+        }
+      },
+      "security": [
+        {
+          "ContractsKey": []
+        }
+      ]
+    },
     "POST_contractDiscover": {
       "method": "POST",
       "path": "/contracts/discover",
@@ -5989,7 +9301,7 @@
               "type": "integer"
             },
             "complete": {
-              "description": "All block transactions from the configured start through tip have been traced.",
+              "description": "All block transactions from the configured start through tip have been traced. Always false in selective or receipt-only mode.",
               "type": "boolean"
             },
             "error": {
@@ -6023,6 +9335,7 @@
               "type": "integer"
             },
             "gap_count": {
+              "description": "Block-level gaps. Failed and pending selected traces are counted separately in selection.",
               "minimum": 0,
               "type": "integer"
             },
@@ -6068,7 +9381,7 @@
               "type": "array"
             },
             "indexed_through": {
-              "description": "Last block in the contiguous indexed range, or null before the first block.",
+              "description": "Last contiguous fully traced block. Null before the first such block and in selective or receipt-only mode.",
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": [
@@ -6087,6 +9400,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "receipt_only": {
+              "description": "The receipts-v1 profile indexes receipts without requesting execution traces. GET /contracts/live-calls reports operator-supplied calls separately.\n",
+              "type": "boolean"
+            },
             "revision": {
               "minimum": 0,
               "type": "integer"
@@ -6097,6 +9414,103 @@
                 "integer",
                 "null"
               ]
+            },
+            "selection": {
+              "allOf": [
+                {
+                  "description": "A transaction is selected once if its top-level recipient, successfully created top-level contract or a receipt log emitter matches a configured address. Other internal interactions may be missed. Each selected transaction is traced as a whole. Counts describe the visible history prefix in coverage responses and the stored queue in metrics.\n",
+                  "properties": {
+                    "addresses": {
+                      "description": "Sorted, normalized addresses bound to this history index.",
+                      "items": {
+                        "description": "EVM account or contract address. Use lowercase or a valid checksum.",
+                        "pattern": "^0x[a-fA-F0-9]{40}$",
+                        "title": "EvmAddress",
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "batch_size": {
+                      "description": "Maximum number of selected transactions to trace per indexing pass.",
+                      "maximum": 128,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "candidates": {
+                      "description": "Total selected transactions, equal to verified plus pending plus failed.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "description": "Selected transactions whose latest trace attempt failed.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "first_unresolved": {
+                      "description": "Earliest block containing a pending or failed transaction, or null if none.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "pending": {
+                      "description": "Selected transactions awaiting their first trace attempt.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "retry_after_ms": {
+                      "description": "Unix timestamp in milliseconds until which automatic tracing is paused for this chain when the RPC method is unavailable. Zero indicates no chain-wide pause. Individual retries can still have their own delays.\n",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "verified": {
+                      "description": "Selected transactions with verified execution evidence.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "addresses",
+                    "batch_size",
+                    "candidates",
+                    "verified",
+                    "pending",
+                    "failed",
+                    "first_unresolved",
+                    "retry_after_ms"
+                  ],
+                  "title": "EvmTraceSelection",
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "complete": {
+                      "description": "The selection is verified through the confirmed tip and the source is current.",
+                      "type": "boolean"
+                    },
+                    "through": {
+                      "description": "Last contiguous block with verified receipts and all selected traces verified, or null before the first such block.\n",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "through",
+                    "complete"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "Present only in selective tracing mode. Completion applies solely to the configured selection."
             },
             "source_state": {
               "type": "string"
@@ -6117,13 +9531,13 @@
               "description": "Confirmed block height targeted by this index."
             },
             "transactions": {
-              "description": "Transaction count in the index.",
+              "description": "Number of transactions with verified execution evidence. In selective mode this counts verified candidates.",
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
             },
             "verified_through": {
-              "description": "Last contiguous verified block per layer. Frames and accesses publish atomically.",
+              "description": "Last contiguous verified block per layer. Frames and accesses are null in selective or receipt-only mode.",
               "properties": {
                 "accesses": {
                   "minimum": 0,
@@ -8958,5 +12372,5 @@
       ]
     }
   },
-  "spec_commit": "cd0756a121940a95430d2def631a2a0f3297a29a"
+  "spec_commit": "2eaaada7e56d2ac6ef2985704b029d41d8f6c87b"
 }

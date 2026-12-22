@@ -19,7 +19,7 @@ If you are a user of this repo, the important question is simple:
 
 ## Optional EVM contracts service
 
-To enable the 23 `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
+To enable the 26 `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
 HTTP(S) address at `/chain/contracts` or `/contracts` and configure
 `DCN_CONTRACTS_API_KEY` in the host's secret settings. Remote URLs are rejected.
 With both services enabled, the host pins PT requests to `API_BASE`, defaulting
@@ -38,13 +38,20 @@ catalogue reads, configured dependencies, code inspection, indexed executions
 and traced simulations. It is also available offline through
 `core.documentation` with topic `contracts`.
 
+Start with `core.evm_demand` for cached call frames. To explore them as a graph,
+use `scope="demand"` on `core.evm_dependencies` or `core.evm_observations`.
+All three read without RPC. A cache miss requires a separate, explicitly authorized
+`core.evm_demand_start` with `allow_rpc=true`. Poll `core.evm_demand_status`
+with its job ID. Use `evidence_id` to match reports across these views.
+
 For an optional local integration check, start Hardhat at
 `http://127.0.0.1:18545` (chain ID 31337) and the isolated contracts service at
 `http://127.0.0.1:18787/chain/contracts` with zero confirmation depth. Set the
 two variables above for this fixture and run
 `PYTHONPATH=src .venv/bin/python scripts/test_contracts_local.py`. The check
 uses a new ephemeral test identity funded by the local Hardhat process.
-It exercises all 23 tools, including an event-free call with a dynamic target.
+It exercises 23 tools, including an event-free call with a dynamic target.
+The three demand tools have separate offline tests in `tests/test_demand.py`.
 A simulated alternative leaves no trace in the persisted transaction history.
 
 ## What users get
@@ -130,7 +137,7 @@ Never replace an existing draft's signer with a fresh account.
 ## Drafts, publication and execution
 
 The chain client uses contracts generated from the pinned `api-spec` OpenAPI
-source at `submodules/api-spec` (currently pinned to `a6d9127`).
+source at `submodules/api-spec`. The generated file records the exact spec commit.
 Endpoint paths, authentication requirements, query and
 create/publication request shapes, and execution/publication responses are
 checked against those contracts. MCP tool schemas describe MCP inputs, not HTTP

@@ -16,6 +16,38 @@ class ContractError(DecentralisedArtMcpError):
     code = "contract_error"
 
 
+def _report_error(response, error, details):
+    """Return local guidance. Never echo provider messages or a submitted API key."""
+    reason = details.get("reason")
+    if reason in ("rpc_budget_exceeded", "rpc_quota_exceeded", "rpc_ledger_mismatch", "budget_required"):
+        return "RPC access is paused. Use cached pages and check the budget with the operator before starting another job."
+    wait = error.get("retry_after_seconds") if isinstance(error, dict) else None
+    header = response.headers.get("Retry-After")
+    if isinstance(header, str) and re.fullmatch(r"[0-9]{1,9}", header):
+        wait = max(int(header), wait if type(wait) is int else 0)
+    if type(wait) is int and 0 < wait < 1_000_000_000:
+        details["retry_after_seconds"] = wait
+    if reason == "not_indexed":
+        return "No cached report matches these filters. With explicit RPC authorization use core.evm_demand_start."
+    if reason == "job_not_found":
+        return "Use the submitting credential. If the job expired, check core.evm_demand for a saved page."
+    if reason == "stale_cursor":
+        return "The snapshot changed. Restart the same query without cursor."
+    if reason == "not_confirmed":
+        return "Choose a confirmed block or wait for more confirmations."
+    if reason in ("provider_disagreement", "trace_invalid", "evidence_conflict", "reorg"):
+        return "Conflicting evidence. Discard the current traversal and check the anchor and providers."
+    if reason in ("rpc_access_denied", "trace_unavailable", "rpc_method_unavailable"):
+        return "Check upstream permissions and method support with the operator. Local reads remain available."
+    if response.status_code in (401, 403):
+        return "Verify the host project and credential. Reads require read access and jobs require follow access."
+    if response.status_code == 413:
+        return "Narrow the block interval or traversal depth. A smaller page alone may still exceed the work limit."
+    if "retry_after_seconds" in details:
+        return "Wait at least retry_after_seconds before trying again. Each new job may spend RPC units."
+    return "Trace request failed. Check the filters and service configuration."
+
+
 def configured() -> bool:
     if not evm_requested():
         return False
@@ -94,6 +126,9 @@ class ContractsClient:
         try:
             response = self.session.request(method, url, timeout=self.timeout, allow_redirects=False, **options)
         except requests.RequestException as exc:
+            if operation == "POST_contractDemand":
+                raise ContractError("Job acceptance is unknown. Check core.evm_demand before authorizing a new job.",
+                                    details={"operation": operation}) from exc
             raise ContractError("Contracts service unavailable.", details={"operation": operation}) from exc
         status = response.status_code
         if status not in range(200, 300):
@@ -108,6 +143,8 @@ class ContractsClient:
             if isinstance(code, str) and key not in code and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", code):
                 details["reason"] = code
             message = "Contracts request failed."
+            if operation in ("GET_contractDemand", "POST_contractDemand") or payload.get("scope") == "demand":
+                message = _report_error(response, error, details)
             if operation == "POST_contractCompile" and isinstance(error, dict):
                 diagnostic = error.get("message")
                 if isinstance(diagnostic, str):
@@ -116,6 +153,13 @@ class ContractsClient:
         try:
             data = response.json()
             validate_response(operation, data, status)
+            if operation in ("GET_contractDemand", "POST_contractDemand") or payload.get("scope") == "demand":
+                if (status == 202) != ("job_id" in data):
+                    raise ValidationError("Unexpected job state.")
+                # Polling carries only job_id on the wire. Still enforce the host's network pin.
+                expected = payload.get("chain_id", chain)
+                if status == 200 and expected and str(data.get("chain_id")) != str(expected):
+                    raise ValidationError("Unexpected trace network.")
         except (ValidationError, ValueError) as exc:
             raise ContractError("Malformed contracts response.", details={"operation": operation}) from exc
         return data

@@ -74,6 +74,6 @@ class McpbTests(TestCase):
                 self.assertIsNone(archive.testzip())
                 manifest = json.loads(archive.read("manifest.json"))
                 self.assertTrue(manifest["user_config"]["contracts_api_key"]["sensitive"])
-                self.assertEqual(sum(t["name"].startswith("core.evm_") for t in manifest["tools"]), 23)
+                self.assertEqual(sum(t["name"].startswith("core.evm_") for t in manifest["tools"]), 26)
                 for name in archive.namelist():
                     self.assertNotIn(b"fixture-sentinel", archive.read(name))
