@@ -9,6 +9,7 @@ from .errors import ValidationError
 DOC_ROOT = Path(__file__).parent / "resources" / "core"
 DOCUMENTS = {
     "getting-started": ("Getting started, fresh accounts and existing owners", "getting-started.md"),
+    "contracts": ("EVM deployments, writes and dependency graphs", "contracts.md"),
     "primer": ("Protocol concepts and operation lifecycle", "primer.md"),
     "llms-full": ("Complete platform documentation: system concepts, tutorial and good practices", "docs/llms-full.txt"),
     "tutorial": ("Platform tutorial", "docs/tutorial.md"),

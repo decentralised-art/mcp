@@ -15,7 +15,7 @@ from . import __version__
 from .pagination import DEFAULT_RESOURCES_PAGE_SIZE, DEFAULT_TOOLS_PAGE_SIZE, paginate
 from .registry import ToolRegistry
 from .resources import ResourceRegistry
-from .tools import core
+from .tools import contracts, core
 from .documentation import DOC_ROOT, DOCUMENTS
 from .models import ResourceSpec
 
@@ -34,7 +34,10 @@ SERVER_INSTRUCTIONS = (
     "account_id and address; pass account_id to authenticated tools and reuse it for that owner's drafts. "
     "Do not require the user to supply an existing private key for a fresh identity. "
     "Never ask for or expose private keys in chat. Existing owners can configure PRIVATE_KEY locally. "
-    "Account creation and drafts spend no gas; publication needs funded owner accounts and explicit fee limits."
+    "Account creation and drafts spend no gas; publication needs funded owner accounts and explicit fee limits. "
+    "When the optional core.evm_* tools are configured, read core.documentation topic contracts. "
+    "EVM proposals do not spend gas. Only send after the user approves the exact chain, sender, "
+    "destination, transaction data, value and fee limits."
 )
 TOOL_OUTPUT_SCHEMA = {
     "type": "object",
@@ -48,11 +51,12 @@ TOOL_OUTPUT_SCHEMA = {
 }
 
 
-def build_registries() -> Tuple[ToolRegistry, ResourceRegistry]:
+def build_registries(*, include_optional: bool = False) -> Tuple[ToolRegistry, ResourceRegistry]:
     tools = ToolRegistry()
     resources = ResourceRegistry()
 
     core.register(tools)
+    contracts.register(tools, include_optional=include_optional)
 
     for topic, (title, filename) in DOCUMENTS.items():
         name = f"core.{topic}" if topic in {"primer", "getting-started"} else f"core.docs.{topic}"
@@ -80,6 +84,10 @@ def build_mcp_server(tools: ToolRegistry, resources: ResourceRegistry) -> Server
             )
             for item in tools.describe_tools()
         ]
+        # MCP v1 resolves a direct tools/call before tools/list by asking the
+        # handler for definitions with no request. Include every page in its cache.
+        if request is None:
+            return types.ListToolsResult(tools=all_tools)
         cursor = request.params.cursor if request.params is not None else None
         page, next_cursor = paginate(all_tools, cursor, page_size=DEFAULT_TOOLS_PAGE_SIZE)
         return types.ListToolsResult(tools=page, nextCursor=next_cursor)

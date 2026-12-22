@@ -8,6 +8,9 @@ from threading import Barrier
 import unittest
 from unittest.mock import Mock
 
+from eth_account import Account as LocalWallet
+from eth_utils import to_checksum_address, keccak
+
 from decentralised_art_mcp.client import DecentralisedArtClient
 from decentralised_art_mcp.errors import error_to_payload
 from decentralised_art_mcp.lifecycle import LifecycleClientMixin, PublicationPending, execution_particles, publish_recorded
@@ -110,6 +113,25 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(len(account.transactions), 1)
         tx = account.transactions[0]
         self.assertEqual((tx["type"], tx["chainId"], tx["nonce"], tx["value"]), (2, 11155111, 7, 0))
+
+    def test_publish_accepts_lowercase_registry_with_real_local_signer(self):
+        client, account = Client(), LocalWallet.create()
+        registry = "0x" + "ab" * 20
+        client.prepared["transaction"].update({"to": registry, "from": account.address})
+        expected = account.sign_transaction({
+            "chainId": 11155111, "type": 2, "to": to_checksum_address(registry), "nonce": 7,
+            "gas": 21000, "value": 0, "data": "0x12345678", "maxFeePerGas": 100, "maxPriorityFeePerGas": 2,
+        })
+        def relay(acct, kind, name, content_hash, raw):
+            self.assertEqual(bytes.fromhex(raw[2:]), bytes(expected.raw_transaction))
+            tx_hash = "0x" + bytes(keccak(hexstr=raw)).hex()
+            client.responses = [{**MINED, "owner": account.address, "tx_hash": tx_hash}]
+            return {"status": "pending", "tx_hash": tx_hash}
+        client.publish_send = relay
+        self.assertEqual(client.publish(account, "connector", "piece", **LIMITS)["status"], "mined")
+        client.prepared["transaction"]["to"] = "0xAb" + "ab" * 19
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            client.publish(account, "connector", "piece", **LIMITS)
 
     def test_owner_chain_fee_value_deadline_and_tip_guards_run_before_signing(self):
         edits = [("transaction", "from", "0x" + "44" * 20), ("transaction", "chainId", "0x1"),

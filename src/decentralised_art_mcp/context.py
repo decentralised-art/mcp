@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional
 
 from .auth import load_account
+from .config import pt_endpoint
+from .contracts import configured
 from .accounts import load_local_account
 from .client import DecentralisedArtClient
 from .config import DEFAULT_API_BASE, DEFAULT_TIMEOUT, MAX_TIMEOUT_SECONDS, MIN_TIMEOUT_SECONDS
@@ -92,9 +94,13 @@ def context_from_params(params: Dict[str, Any]) -> RuntimeContext:
                 f"params.timeout must be between {MIN_TIMEOUT_SECONDS} and {MAX_TIMEOUT_SECONDS} seconds.",
                 details={"path": "params.timeout", "minimum": MIN_TIMEOUT_SECONDS, "maximum": MAX_TIMEOUT_SECONDS},
             )
-    api_base = DEFAULT_API_BASE
+    dual = configured()
+    api_base = pt_endpoint() if dual else DEFAULT_API_BASE
     if "api_base" in params and params["api_base"] is not None:
-        api_base = str(params["api_base"]).strip() or DEFAULT_API_BASE
+        requested = str(params["api_base"]).strip() or api_base
+        if dual and requested.rstrip("/") != api_base.rstrip("/"):
+            raise ValidationError("This host pins the PT endpoint while EVM tools are enabled.")
+        api_base = requested
     return RuntimeContext(
         api_base=api_base,
         timeout=timeout,

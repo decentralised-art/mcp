@@ -15,6 +15,23 @@ SRC = ROOT / "src"
 
 
 class MCPStdioTests(unittest.TestCase):
+    def test_direct_demand_call_before_tool_discovery(self):
+        async def run():
+            env = dict(PYTHONPATH=str(SRC), API_BASE="http://127.0.0.1:18787/chain",
+                       DCN_CONTRACTS_URL="http://127.0.0.1:18787/chain/contracts",
+                       DCN_CONTRACTS_API_KEY="fixture", DCN_EVM_CHAIN_ID="1")
+            server = StdioServerParameters(command=sys.executable, args=["-m", "decentralised_art_mcp.server", "stdio"],
+                                           env=env, cwd=str(ROOT))
+            async with stdio_client(server) as streams, ClientSession(*streams) as session:
+                await session.initialize()
+                # The chain pin must stop this call before any HTTP request.
+                result = await session.call_tool("core.evm_demand", {"chain_id": 2, "height": 42})
+                self.assertTrue(result.isError)
+                self.assertEqual(result.structuredContent["error"]["code"], "validation_error")
+                self.assertIn("pins", result.structuredContent["error"]["message"])
+
+        anyio.run(run)
+
     def test_stdio_server_lifecycle(self):
         async def _run():
             env = dict(os.environ)

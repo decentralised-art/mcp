@@ -17,6 +17,49 @@ If you are a user of this repo, the important question is simple:
 - register it in your MCP-capable host
 - use it
 
+## Optional EVM contracts service
+
+To enable the 27 `core.evm_*` tools, set `DCN_CONTRACTS_URL` to a loopback
+HTTP(S) address at `/chain/contracts` or `/contracts` and configure
+`DCN_CONTRACTS_API_KEY` in the host's secret settings. Remote URLs are rejected.
+With both services enabled, the host pins PT requests to `API_BASE`, defaulting
+to `http://127.0.0.1:18787/chain`. PT-only profiles retain their previous default.
+Partial EVM configuration stops startup. Dual mode requires a local PT
+gateway, an explicit publication chain, and a `DCN_EVM_PROJECT` matching
+the API project. See [offline backup and recovery](BACKUP.md) before migration.
+Reserve `DCN_EVM_SENDER` for transactions and set `DCN_EVM_APPROVER` to a
+separate external wallet's public address. The offline `dcn-evm-approval`
+command imports its signature for each exact proposal. Signing is disabled
+until approval. The MCPB manifest lists all optional tools for discovery.
+The running server exposes EVM tools only when configured.
+The [contracts guide](src/decentralised_art_mcp/resources/core/contracts.md)
+covers compilation, preview, local signing with explicit fee caps, recovery,
+catalogue reads, configured dependencies, code inspection, indexed executions
+and traced simulations. It is also available offline through
+`core.documentation` with topic `contracts`.
+
+Use `core.evm_capabilities` to read local permissions and trace configuration.
+Start with `core.evm_demand` for cached call frames. To explore them as a graph,
+use `scope="demand"` on `core.evm_dependencies` or `core.evm_observations`.
+All three read without RPC. A cache miss requires a separate, explicitly authorized
+`core.evm_demand_start` with `allow_rpc=true`. Poll `core.evm_demand_status`
+with its job ID. Use `evidence_id` to match reports across these views.
+Add `verify_traces=true` to require two matching sources and `proxy_address`
+to sample an implementation at the last block of a job. Query
+`core.evm_dependencies` with `scope="demand"` and `quality=true` for the
+observed executions, static references, proxy timeline, source declarations
+and dates and gaps of the retained reports.
+
+For an optional local integration check, start Hardhat at
+`http://127.0.0.1:18545` (chain ID 31337) and the isolated contracts service at
+`http://127.0.0.1:18787/chain/contracts` with zero confirmation depth. Set the
+two variables above for this fixture and run
+`PYTHONPATH=src .venv/bin/python scripts/test_contracts_local.py`. The check
+uses a new ephemeral test identity funded by the local Hardhat process.
+It exercises 23 tools, including an event-free call with a dynamic target.
+The three demand tools have separate offline tests in `tests/test_demand.py`.
+A simulated alternative leaves no trace in the persisted transaction history.
+
 ## What users get
 
 When the MCP server is running, an MCP host can use tools such as:
@@ -100,7 +143,7 @@ Never replace an existing draft's signer with a fresh account.
 ## Drafts, publication and execution
 
 The chain client uses contracts generated from the pinned `api-spec` OpenAPI
-source at `submodules/api-spec` (currently pinned to `a6d9127`).
+source at `submodules/api-spec`. The generated file records the exact spec commit.
 Endpoint paths, authentication requirements, query and
 create/publication request shapes, and execution/publication responses are
 checked against those contracts. MCP tool schemas describe MCP inputs, not HTTP

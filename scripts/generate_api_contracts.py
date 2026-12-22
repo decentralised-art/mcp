@@ -17,7 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC_ROOT = ROOT / "submodules" / "api-spec"
 OUTPUT = ROOT / "src" / "decentralised_art_mcp" / "generated" / "api_contracts.json"
 LEGACY_AUTH_CONTRACTS = ROOT / "scripts" / "compat" / "legacy_auth_contracts.json"
+CONTRACTS_OPERATIONS = {
+    "GET_contractDemand", "POST_contractDemand", "GET_contractCapabilities",
+    "GET_contractReady", "GET_contractMetrics", "GET_contractCreations",
+    "POST_contractStatus", "POST_contractUpdateWatch",
+    "POST_contractCompile", "POST_contractPrepare", "POST_contractSend",
+    "POST_contractConfirm", "POST_contractCall", "GET_contractDeployments",
+    "GET_contractDeployment", "GET_contractDependencies", "GET_contractWatch",
+    "GET_contractHealth", "POST_contractFollow",
+    "POST_contractDiscover", "POST_contractIndex", "GET_contractIndexStatus",
+    "GET_contractExecution", "GET_contractObservations", "POST_contractSimulate",
+}
 OPERATIONS = {
+    *CONTRACTS_OPERATIONS,
     "GET_version", "GET_nonce", "POST_auth", "GET_connector",
     "GET_transformation", "GET_condition", "POST_connector",
     "POST_transformation", "POST_condition", "POST_execute",
@@ -85,12 +97,15 @@ def operation_contract(path: str, method: str, operation: dict[str, Any],
     if "$ref" in request_body:
         request_body = resolve(request_body, source)
     responses = operation.get("responses", {})
-    response_schemas = {
-        str(status): json_schema(response.get("content", {}), source)
-        for status, response in sorted(responses.items())
-        if re.fullmatch(r"2\d\d", str(status)) and
-        "application/json" in response.get("content", {})
-    }
+    response_schemas = {}
+    for status, response in sorted(responses.items()):
+        if not re.fullmatch(r"2\d\d", str(status)):
+            continue
+        # Async operations share a referenced 202 response component.
+        if "$ref" in response:
+            response = resolve(response, source)
+        if "application/json" in response.get("content", {}):
+            response_schemas[str(status)] = json_schema(response["content"], source)
     return {
         "method": method.upper(),
         "path": path,
@@ -99,6 +114,21 @@ def operation_contract(path: str, method: str, operation: dict[str, Any],
         "request_schema": json_schema(request_body.get("content", {}), source),
         "response_schemas": response_schemas,
     }
+
+
+def convert_nullable(schema: Any) -> Any:
+    """OpenAPI 3.0 nullable values need a union in the JSON Schema validator."""
+    if isinstance(schema, list):
+        return [convert_nullable(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {key: convert_nullable(item) for key, item in schema.items()}
+    if result.get("nullable") is True and isinstance(result.get("type"), str):
+        result.pop("nullable")
+        result["type"] = [result["type"], "null"]
+        if "enum" in result and None not in result["enum"]:
+            result["enum"].append(None)
+    return result
 
 
 def generate() -> str:
@@ -120,6 +150,8 @@ def generate() -> str:
                 contracts[operation_id] = operation_contract(
                     path, method, operation, path_item.get("parameters", []), source,
                     document.get("security", []))
+                if operation_id in CONTRACTS_OPERATIONS:
+                    contracts[operation_id] = convert_nullable(contracts[operation_id])
     missing = OPERATIONS - contracts.keys()
     if missing:
         raise ValueError(f"Missing OpenAPI operations: {', '.join(sorted(missing))}")
